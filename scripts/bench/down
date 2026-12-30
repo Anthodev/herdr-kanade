@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Stops the bench and removes its folder. --keep leaves the folder for `up --again`.
+# shellcheck source=scripts/bench/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+keep=0
+case ${1:-} in --keep) keep=1 ;; "") ;; *) die "usage: down [--keep]" ;; esac
+
+pid=$(bench_pid)
+if [[ -n $pid ]]; then
+  # Lets Herdr save, then ends its terminals; whatever is left goes with the sandbox's first process.
+  if ((keep)); then inside timeout 5 herdr-app do window.close >/dev/null 2>&1 || true; sleep 1; fi
+  [[ -z $(bench_pid) ]] || inside timeout 5 hc server stop >/dev/null 2>&1 || true
+  pid=$(bench_pid)
+  [[ -z $pid ]] || kill -KILL "$pid" 2>/dev/null || true
+fi
+for _ in {1..50}; do [[ -z $(leftovers) ]] && break; sleep .1; done
+# Only processes whose own environment holds this bench's home, looked at again right before.
+for p in $(leftovers); do ours "$p" && kill -KILL "$p" 2>/dev/null; done
+sleep .1
+left=$(leftovers)
+[[ -z $left ]] || die "still running: $left"
+rm -f "$R/pid"
+if ((keep)); then echo "bench \"$NAME\" stopped, $R kept"; exit 0; fi
+if [[ -e $R ]]; then
+  [[ -O $R && ! -L $R ]] || die "$R isn't ours"
+  rm -rf -- "$R"
+fi
+echo "bench \"$NAME\" gone, no process left"

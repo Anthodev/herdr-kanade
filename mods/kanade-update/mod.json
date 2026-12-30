@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "title": "Kanade updates",
+  "palette": [
+    { "title": "Kanade: Check for updates", "command": "kanade-update.check", "words": "kanade update upgrade release version new" },
+    { "title": "Kanade: Update", "command": "kanade-update.apply", "words": "kanade update upgrade install release version" },
+    { "title": "Kanade: Undo update", "command": "kanade-update.undo", "words": "kanade update undo rollback revert downgrade" },
+    { "title": "Kanade: Update notes", "command": "kanade-update.notes", "words": "kanade update release notes changelog conflicts keys" },
+    { "title": "Kanade: Replace my edits", "command": "kanade-update.replace-edits", "words": "kanade update conflicts replace overwrite edits backup" }
+  ]
+}

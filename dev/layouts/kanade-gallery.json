@@ -1,0 +1,481 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "Kanade gallery",
+  "theme": "kanade-mocha",
+  "background": "chrome",
+  "titlebar": "none",
+  "traffic_lights": [
+    20,
+    20
+  ],
+  "ui_font": "Geist",
+  "font": "JetBrains Mono",
+  "font_size": 13,
+  "terminal_padding": [
+    20,
+    8
+  ],
+  "options": {
+    "density": {
+      "kind": "choice",
+      "label": "Density",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "compact",
+          "label": "Compact"
+        }
+      ],
+      "description": "Compact fits about one row more in every seven.",
+      "set": {
+        "compact": {
+          "main": {
+            "content": {
+              "pane": {
+                "header": {
+                  "height": 32
+                }
+              }
+            }
+          },
+          "right-head": {
+            "size": {
+              "px": 69
+            }
+          },
+          "low-head": {
+            "size": {
+              "px": 32
+            }
+          },
+          "right-foot": {
+            "size": {
+              "px": 42
+            }
+          }
+        }
+      }
+    },
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Gaps between panes",
+      "default": "8",
+      "choices": [
+        {
+          "value": "0",
+          "label": "None"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "0": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 0,
+                "corners": null,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                }
+              }
+            }
+          }
+        },
+        "4": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 4
+              }
+            }
+          }
+        },
+        "12": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 12
+              }
+            }
+          }
+        }
+      }
+    },
+    "motion": {
+      "kind": "switch",
+      "label": "Motion",
+      "default": true
+    },
+    "hide_names": {
+      "kind": "switch",
+      "label": "Hide names",
+      "default": false,
+      "description": "Other words in place of yours, to share the screen."
+    },
+    "tabs": {
+      "kind": "choice",
+      "label": "Tabs",
+      "default": "current",
+      "choices": [
+        {
+          "value": "every",
+          "label": "Every space"
+        },
+        {
+          "value": "current",
+          "label": "Current space"
+        }
+      ],
+      "description": "Elsewhere, only the tabs where something happens."
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "Sub-agents",
+      "default": "everywhere",
+      "choices": [
+        {
+          "value": "everywhere",
+          "label": "Everywhere"
+        },
+        {
+          "value": "current",
+          "label": "Current space"
+        },
+        {
+          "value": "folded",
+          "label": "Folded"
+        }
+      ],
+      "description": "Folded, their tab says how many there are and what they need."
+    },
+    "branch": {
+      "kind": "choice",
+      "label": "Branch",
+      "default": "hidden",
+      "choices": [
+        {
+          "value": "hidden",
+          "label": "Hidden"
+        },
+        {
+          "value": "beside",
+          "label": "Beside the name"
+        }
+      ]
+    },
+    "fold_to": {
+      "kind": "choice",
+      "label": "Folded column",
+      "default": "icons",
+      "choices": [
+        {
+          "value": "icons",
+          "label": "Icons"
+        },
+        {
+          "value": "nothing",
+          "label": "Nothing"
+        }
+      ],
+      "description": "What is left of the left column when it is folded."
+    },
+    "measures": {
+      "kind": "choice",
+      "label": "Machine row",
+      "default": "tightest",
+      "choices": [
+        {
+          "value": "tightest",
+          "label": "Tightest"
+        },
+        {
+          "value": "all",
+          "label": "All"
+        }
+      ],
+      "description": "The measure with the least room left, or one gauge for each."
+    },
+    "strip": {
+      "kind": "choice",
+      "label": "Icon strip",
+      "default": "top",
+      "choices": [
+        {
+          "value": "top",
+          "label": "Top"
+        },
+        {
+          "value": "bottom",
+          "label": "Bottom"
+        }
+      ],
+      "set": {
+        "bottom": {
+          "right-head": {
+            "size": {
+              "px": 41
+            }
+          },
+          "right-foot": {
+            "hidden": false
+          }
+        }
+      }
+    },
+    "follow": {
+      "kind": "choice",
+      "label": "Shown mod",
+      "default": "space",
+      "choices": [
+        {
+          "value": "space",
+          "label": "Per space"
+        },
+        {
+          "value": "same",
+          "label": "Same everywhere"
+        }
+      ]
+    },
+    "quick_size": {
+      "kind": "choice",
+      "label": "Quick terminal size",
+      "default": "70",
+      "choices": [
+        {
+          "value": "60",
+          "label": "60%"
+        },
+        {
+          "value": "70",
+          "label": "70%"
+        },
+        {
+          "value": "75",
+          "label": "75%"
+        }
+      ]
+    },
+    "keep_done": {
+      "kind": "choice",
+      "label": "Keep done notes",
+      "default": "week",
+      "choices": [
+        {
+          "value": "week",
+          "label": "1 week"
+        },
+        {
+          "value": "fortnight",
+          "label": "2 weeks"
+        },
+        {
+          "value": "month",
+          "label": "1 month"
+        }
+      ],
+      "description": "Then they are removed. A note not done always stays."
+    },
+    "reminder": {
+      "kind": "choice",
+      "label": "Early reminder",
+      "default": "off",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "5",
+          "label": "5 minutes before"
+        },
+        {
+          "value": "15",
+          "label": "15 minutes before"
+        },
+        {
+          "value": "60",
+          "label": "1 hour before"
+        },
+        {
+          "value": "1440",
+          "label": "1 day before"
+        }
+      ],
+      "description": "On top of the one on time. Only for a note with an hour."
+    },
+    "later_time": {
+      "kind": "switch",
+      "label": "Show the hour on later days",
+      "default": false,
+      "description": "“fri 9:00” instead of “fri”."
+    }
+  },
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "size": {
+        "px": 272
+      },
+      "min": 56,
+      "max": 400,
+      "resizable": false,
+      "children": [
+        {
+          "id": "side",
+          "type": "block",
+          "content": {
+            "mod": "kanade-gallery",
+            "props": {
+              "part": "side"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "row",
+      "padding": [
+        8,
+        0
+      ],
+      "resizable": false,
+      "children": [
+        {
+          "id": "main",
+          "type": "block",
+          "content": {
+            "tab": "active",
+            "pane": {
+              "gap": 8,
+              "veil": 0.12,
+              "lone": true,
+              "corners": {
+                "radii": [
+                  10,
+                  10,
+                  10,
+                  10
+                ],
+                "outside": "chrome"
+              },
+              "background": "background",
+              "header": {
+                "content": {
+                  "mod": "kanade-gallery",
+                  "props": {
+                    "part": "head"
+                  }
+                },
+                "height": 36,
+                "position": "top",
+                "reveal": "always"
+              }
+            }
+          },
+          "background": "chrome"
+        }
+      ]
+    },
+    {
+      "id": "right",
+      "type": "column",
+      "size": {
+        "px": 320
+      },
+      "min": 280,
+      "max": 480,
+      "resizable": false,
+      "children": [
+        {
+          "id": "right-head",
+          "type": "block",
+          "content": {
+            "mod": "kanade-gallery",
+            "props": {
+              "part": "strip"
+            }
+          },
+          "size": {
+            "px": 77
+          },
+          "window_drag": true
+        },
+        {
+          "id": "gallery-stack",
+          "type": "stack",
+          "active": "rows",
+          "children": [
+            {
+              "id": "rows",
+              "type": "block",
+              "content": {
+                "mod": "kanade-gallery",
+                "props": {
+                  "part": "rows"
+                }
+              }
+            },
+            {
+              "id": "notes",
+              "type": "block",
+              "content": {
+                "mod": "kanade-gallery",
+                "props": {
+                  "part": "notes"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "low-head",
+          "type": "block",
+          "content": {
+            "mod": "kanade-gallery",
+            "props": {
+              "part": "strip"
+            }
+          },
+          "size": {
+            "px": 36
+          },
+          "hidden": true
+        },
+        {
+          "id": "right-foot",
+          "type": "block",
+          "content": {
+            "mod": "kanade-gallery",
+            "props": {
+              "part": "strip"
+            }
+          },
+          "size": {
+            "px": 46
+          },
+          "hidden": true
+        }
+      ]
+    }
+  ]
+}

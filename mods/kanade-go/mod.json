@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "Go to",
+  "overlay": {
+    "kind": "dialog",
+    "width": 1,
+    "height": 1,
+    "frame": "none"
+  },
+  "cloned_from": {
+    "name": "go-to-file",
+    "version": "4201bca"
+  }
+}

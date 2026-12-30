@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Pane",
+  "overlay": {
+    "width": 288,
+    "height": 640
+  },
+  "cloned_from": {
+    "name": "roundup-pane",
+    "version": "0.12.0"
+  }
+}

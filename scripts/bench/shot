@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Captures the window and checks the picture's size.
+#   shot FILE.png                one frame
+#   shot --burst N DIR [-- CMD]  N frames as fast as Herdr gives them, named by the
+#                                milliseconds since CMD (a `do` command) was sent
+# shellcheck source=scripts/bench/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+want=$(<"$R/size") || die "no bench \"$NAME\""
+check() {
+  local got; got=$(png_size "$1")
+  [[ $got == "$want" ]] || die "$1 is $got, not $want: the window moved, clicks would miss (do window.maximize)"
+}
+if [[ ${1:-} == --burst ]]; then
+  n=${2:?frames} dir=$(realpath -m "${3:?folder}"); shift 3; [[ ${1:-} == -- ]] && shift
+  mkdir -p "$dir"
+  tmp=$R/tmp/burst.$$; mkdir -p "$tmp"
+  # Written inside the sandbox: entering it for each frame would cost more than the frame.
+  # shellcheck disable=SC2016
+  inside bash -c '
+    tmp=$1 n=$2; shift 2
+    for ((i = 0; i < 2; i++)); do herdr-app shot "$tmp/warm.png" >/dev/null; done
+    herdr-app shot "$tmp/before.png" >/dev/null
+    t0=${EPOCHREALTIME/./}
+    if (($#)); then herdr-app do "$@" >"$tmp/out" & fi
+    for ((i = 0; i < n; i++)); do
+      a=${EPOCHREALTIME/./}; herdr-app shot "$tmp/f$i.png" >/dev/null; b=${EPOCHREALTIME/./}
+      echo "$i $(((a - t0) / 1000)) $(((b - t0) / 1000))"
+    done >"$tmp/times"; wait' bash "$tmp" "$n" "$@"
+  rm -f "$dir"/[0-9]*.png
+  mv "$tmp/before.png" "$dir/before.png"; mv "$tmp/times" "$dir/times.txt"
+  while read -r i a b; do
+    check "$tmp/f$i.png"; mv "$tmp/f$i.png" "$dir/$(printf '%04d-%04dms.png' "$a" "$b")"
+  done <"$dir/times.txt"
+  rm -rf "$tmp"; echo "$dir: $n frames"
+else
+  file=$(realpath -m "${1:?usage: shot FILE.png | shot --burst N DIR [-- COMMAND]}")
+  mkdir -p "$(dirname "$file")"
+  inside herdr-app shot "$R/tmp/shot.png" >/dev/null
+  check "$R/tmp/shot.png"; mv "$R/tmp/shot.png" "$file"; echo "$file $want"
+fi

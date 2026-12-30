@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Starts the bench: an isolated Herdr in a virtual screen.
+#   up [--size WxH] [--again]
+# --again keeps the folder of the last run (its home, layouts and saved state).
+# shellcheck source=scripts/bench/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+size=1440x900 again=0
+while (($#)); do
+  case $1 in
+    --size) size=${2:?--size WxH}; shift 2 ;;
+    --again) again=1; shift ;;
+    *) die "usage: up [--size WxH] [--again]" ;;
+  esac
+done
+[[ $size =~ ^([0-9]{3,4})x([0-9]{3,4})$ ]] || die "size: WxH, such as 1440x900, 1100x700 or 2480x1292"
+width=${BASH_REMATCH[1]} height=${BASH_REMATCH[2]}
+
+for tool in bwrap nsenter kwin_wayland dbus-run-session magick jq cc wayland-scanner; do
+  command -v "$tool" >/dev/null || die "$tool is missing"
+done
+core=$(readlink -f ~/.local/bin/herdr-core) app=$(readlink -f ~/.local/share/herdr-app/herdr-app)
+[[ -x $core && -x $app ]] || die "Herdr isn't in ~/.local"
+
+[[ -z $(bench_pid) ]] || die "bench \"$NAME\" already runs (scripts/bench/down)"
+[[ -z $(leftovers) ]] || die "processes of an earlier bench are still there: $(leftovers | xargs) (scripts/bench/down)"
+if ((again)); then
+  [[ -O $R && -f $R/size ]] || die "nothing to start again in $R"
+else
+  [[ ! -e $R ]] || die "$R is there already (scripts/bench/down, or up --again)"
+  mkdir -m 700 "$R"
+fi
+
+mkdir -p "$APP_HOME" "$H/code" "$R"/{bin,opt,state,cache,data,tmp,agents}
+rm -rf "$R/run"; mkdir -m 700 "$R/run"
+echo "$size" >"$R/size"
+touch "$R/opt/herdr-app" "$R/opt/herdr-core"
+ln -sfn ../opt/herdr-app "$R/bin/herdr-app"
+ln -sfn ../opt/herdr-core "$R/bin/herdr-core"
+ln -sfn herdr-core "$R/bin/hc"
+
+# Never opens a browser or a file manager: writes down what it was asked.
+cat >"$R/bin/xdg-open" <<SH
+#!/bin/sh
+printf '%s\n' "\$*" >>"$R/opened"
+SH
+cp "$BENCH_DIR/fake-agent" "$R/bin/fake-agent"
+# KWin gives the program it starts its own WAYLAND_DISPLAY. DISPLAY is Xwayland's: not wanted.
+cat >"$R/bin/launch" <<SH
+#!/bin/sh
+unset DISPLAY
+exec "$R/bin/herdr-app" >>"$R/app.log" 2>&1
+SH
+chmod +x "$R"/bin/{xdg-open,fake-agent,launch}
+
+build_input
+
+# The welcome would cover the window, and a window that isn't maximized would move the clicks.
+[[ -e $APP_HOME/shared.json ]] || echo '{"frame.welcomed":"finished"}' >"$APP_HOME/shared.json"
+[[ -e $APP_HOME/settings.json ]] || echo '{"sounds":{"enabled":false},"updates":"off","telemetry":false}' >"$APP_HOME/settings.json"
+jq -n --argjson w "$width" --argjson h "$height" '{state:"maximized",bounds:[0,0,$w,$h]}' >"$APP_HOME/window.json"
+
+mapfile -d '' -t envs < <(bench_env)
+# bwrap itself gets the bench's environment too: that is how `down` knows its processes.
+box=(/usr/bin/env -i "${envs[@]}" bwrap --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts --new-session
+  --ro-bind / / --dev-bind /dev /dev --proc /proc
+  --tmpfs /dev/shm --tmpfs /tmp --tmpfs /run --ro-bind-try /run/udev /run/udev
+  --tmpfs /home --tmpfs /root --ro-bind "$REPO" "$REPO"
+  --bind "$R" "$R" --ro-bind "$app" "$R/opt/herdr-app" --ro-bind "$core" "$R/opt/herdr-core"
+  --chdir "$H")
+
+# Proves the isolation before anything of Herdr's starts. Each line printed is a leak.
+leaks=$("${box[@]}" /bin/bash -c '
+  [[ $HOME == '"$H"' ]] || echo "HOME is $HOME"
+  for p in '"$HOME"'/.config '"$HOME"'/.local '"/run/user/$UID"' /run/dbus; do [[ ! -e $p ]] || echo "$p is visible"; done
+  for v in $(compgen -e); do case $v in HERDR_*|HC_*|WAYLAND_*|DISPLAY|QT_*|DBUS_*)
+    case $v in HC_SESSION|HERDR_APP_NO_SOUND|HERDR_APP_NO_UPDATE|HERDR_TELEMETRY|HERDR_APP_BENCH) ;; *) echo "$v is inherited" ;; esac ;; esac; done
+  [[ $(grep -c : /proc/net/dev) == 1 ]] || echo "a network is reachable"
+  [[ $(ls -d /proc/[0-9]* | wc -l) -lt 10 ]] || echo "other processes are visible"
+  touch /var/tmp/.kanade-leak 2>/dev/null && { rm -f /var/tmp/.kanade-leak; echo "/var/tmp is writable"; }
+  true' 2>&1) || die "the sandbox doesn't start: $leaks"
+[[ -z $leaks ]] || die "not isolated, nothing started:"$'\n'"$leaks"
+# Else a pill about the update covers a corner of every first capture.
+"${box[@]}" /bin/bash -c '[[ -e $1 ]] || printf "{\"last_run\":\"%s\",\"presented\":[]}" "$(herdr-app --version | cut -d" " -f2)" >"$1"' bash "$APP_HOME/update-notes.json"
+
+: >"$R/bench.jsonl"
+rm -f "$R/status.json" "$R/pid"
+setsid "${box[@]}" --json-status-fd 3 -- \
+  dbus-run-session -- kwin_wayland --virtual --width "$width" --height "$height" --no-lockscreen \
+  --no-global-shortcuts --socket "$SOCKET" --exit-with-session "$R/bin/launch" \
+  3>"$R/status.json" >"$R/kwin.log" 2>&1 </dev/null &
+
+for _ in {1..50}; do
+  pid=$(jq -rs 'map(.["child-pid"] // empty) | first // empty' "$R/status.json" 2>/dev/null || true)
+  [[ -n $pid ]] && break
+  sleep .1
+done
+[[ -n ${pid:-} ]] || die "the sandbox didn't start: $(tail -n 5 "$R/kwin.log")"
+echo "$pid $(started "$pid")" >"$R/pid"
+
+# Ready once a frame of the right size can be captured.
+for _ in {1..60}; do
+  [[ -n $(bench_pid) ]] || die "Herdr stopped: $(tail -n 5 "$R/app.log" "$R/kwin.log" 2>&1)"
+  if inside herdr-app shot "$R/tmp/up.png" >/dev/null 2>&1; then
+    got=$(png_size "$R/tmp/up.png")
+    [[ $got == "$size" ]] && { echo "bench \"$NAME\" ready: $R, $size"; exit 0; }
+  fi
+  sleep .5
+done
+die "the window is ${got:-not there} instead of $size (scripts/bench/down, then up)"

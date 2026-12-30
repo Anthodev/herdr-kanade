@@ -1,0 +1,11 @@
+Herdr logo (mods/kanade-side/herdr.svg)
+
+Herdr's ram and terminal prompt on its ivory tile, copied verbatim from
+`herdr-app.svg` as shipped with the installed Herdr app. The ram path is
+adapted from https://github.com/herdrdev/herdr/blob/HEAD/assets/logo.svg;
+preserve that upstream attribution when distributing.
+
+Upstream project: Herdr — https://herdr.dev,
+https://github.com/herdrdev/herdr-app (see herdr-NOTICE for the app).
+
+Licensed under the Apache License, Version 2.0 (herdr-LICENSE).

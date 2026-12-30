@@ -1,0 +1,559 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "Kanade",
+  "theme": "graphite",
+  "background": "chrome",
+  "titlebar": "none",
+  "traffic_lights": [
+    20,
+    20
+  ],
+  "ui_font": "Geist",
+  "font": "JetBrains Mono",
+  "font_size": 13,
+  "terminal_padding": [
+    20,
+    8
+  ],
+  "toast": "kanade-toast",
+  "terminal_menu": "kanade-pane",
+  "options": {
+    "density": {
+      "kind": "choice",
+      "label": "Density",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "compact",
+          "label": "Compact"
+        }
+      ],
+      "description": "Compact fits about one row more in every seven.",
+      "set": {
+        "compact": {
+          "main": {
+            "content": {
+              "pane": {
+                "header": {
+                  "height": 32
+                }
+              }
+            }
+          },
+          "right-head": {
+            "size": {
+              "px": 69
+            }
+          },
+          "low-head": {
+            "size": {
+              "px": 32
+            }
+          },
+          "right-foot": {
+            "size": {
+              "px": 42
+            }
+          }
+        }
+      }
+    },
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Gaps between panes",
+      "default": "8",
+      "choices": [
+        {
+          "value": "0",
+          "label": "None"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "0": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 0,
+                "corners": null,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                }
+              }
+            }
+          }
+        },
+        "4": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 4
+              }
+            }
+          }
+        },
+        "12": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 12
+              }
+            }
+          }
+        }
+      }
+    },
+    "motion": {
+      "kind": "switch",
+      "label": "Motion",
+      "default": true
+    },
+    "hide_names": {
+      "kind": "switch",
+      "label": "Hide names",
+      "default": false,
+      "description": "Other words in place of yours, to share the screen."
+    },
+    "tabs": {
+      "kind": "choice",
+      "label": "Tabs",
+      "default": "current",
+      "choices": [
+        {
+          "value": "every",
+          "label": "Every space"
+        },
+        {
+          "value": "current",
+          "label": "Current space"
+        }
+      ],
+      "description": "Elsewhere, only the tabs where something happens."
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "Sub-agents",
+      "default": "everywhere",
+      "choices": [
+        {
+          "value": "everywhere",
+          "label": "Everywhere"
+        },
+        {
+          "value": "current",
+          "label": "Current space"
+        },
+        {
+          "value": "folded",
+          "label": "Folded"
+        }
+      ],
+      "description": "Folded, their tab says how many there are and what they need."
+    },
+    "branch": {
+      "kind": "choice",
+      "label": "Branch",
+      "default": "hidden",
+      "choices": [
+        {
+          "value": "hidden",
+          "label": "Hidden"
+        },
+        {
+          "value": "beside",
+          "label": "Beside the name"
+        }
+      ]
+    },
+    "fold_to": {
+      "kind": "choice",
+      "label": "Folded column",
+      "default": "icons",
+      "choices": [
+        {
+          "value": "icons",
+          "label": "Icons"
+        },
+        {
+          "value": "nothing",
+          "label": "Nothing"
+        }
+      ],
+      "description": "What is left of the left column when it is folded."
+    },
+    "measures": {
+      "kind": "choice",
+      "label": "Machine row",
+      "default": "tightest",
+      "choices": [
+        {
+          "value": "tightest",
+          "label": "Tightest"
+        },
+        {
+          "value": "all",
+          "label": "All"
+        }
+      ],
+      "description": "The measure with the least room left, or one gauge for each."
+    },
+    "strip": {
+      "kind": "choice",
+      "label": "Icon strip",
+      "default": "top",
+      "choices": [
+        {
+          "value": "top",
+          "label": "Top"
+        },
+        {
+          "value": "bottom",
+          "label": "Bottom"
+        }
+      ],
+      "set": {
+        "bottom": {
+          "right-head": {
+            "size": {
+              "px": 41
+            }
+          },
+          "right-foot": {
+            "hidden": false
+          }
+        }
+      }
+    },
+    "follow": {
+      "kind": "choice",
+      "label": "Shown mod",
+      "default": "space",
+      "choices": [
+        {
+          "value": "space",
+          "label": "Per space"
+        },
+        {
+          "value": "same",
+          "label": "Same everywhere"
+        }
+      ]
+    },
+    "quick_size": {
+      "kind": "choice",
+      "label": "Quick terminal size",
+      "default": "70",
+      "choices": [
+        {
+          "value": "60",
+          "label": "60%"
+        },
+        {
+          "value": "70",
+          "label": "70%"
+        },
+        {
+          "value": "75",
+          "label": "75%"
+        }
+      ]
+    }
+  },
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "size": {
+        "px": 272
+      },
+      "min": 56,
+      "max": 400,
+      "resizable": false,
+      "children": [
+        {
+          "id": "side-top",
+          "type": "block",
+          "size": {
+            "px": 44
+          },
+          "window_drag": true,
+          "content": {
+            "mod": "kanade-side",
+            "props": {
+              "part": "top"
+            }
+          }
+        },
+        {
+          "id": "side-body",
+          "type": "block",
+          "content": {
+            "mod": "kanade-side",
+            "props": {
+              "part": "body"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "row",
+      "padding": [
+        8,
+        0
+      ],
+      "resizable": false,
+      "children": [
+        {
+          "id": "work-left",
+          "type": "row",
+          "size": {
+            "px": 8
+          },
+          "hidden": true,
+          "children": []
+        },
+        {
+          "id": "main",
+          "type": "block",
+          "background": "chrome",
+          "content": {
+            "tab": "active",
+            "pane": {
+              "gap": 8,
+              "veil": 0.12,
+              "lone": true,
+              "corners": {
+                "radii": [
+                  10,
+                  10,
+                  10,
+                  10
+                ],
+                "outside": "chrome"
+              },
+              "background": "background",
+              "header": {
+                "content": {
+                  "mod": "kanade-pane",
+                  "props": {
+                    "part": "head"
+                  }
+                },
+                "height": 36,
+                "position": "top",
+                "reveal": "always"
+              }
+            }
+          }
+        },
+        {
+          "id": "work-right",
+          "type": "row",
+          "size": {
+            "px": 8
+          },
+          "hidden": true,
+          "children": []
+        },
+        {
+          "id": "core",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "kanade-core"
+          }
+        },
+        {
+          "id": "update",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "kanade-update"
+          }
+        },
+        {
+          "id": "quota",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "kanade-quota"
+          }
+        },
+        {
+          "id": "machine",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "kanade-machine"
+          }
+        },
+        {
+          "id": "subagent",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "kanade-subagent"
+          }
+        },
+        {
+          "id": "quick",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "content": {
+            "mod": "kanade-quick"
+          }
+        }
+      ]
+    },
+    {
+      "id": "right",
+      "type": "column",
+      "size": {
+        "px": 320
+      },
+      "min": 280,
+      "max": 480,
+      "resizable": false,
+      "children": [
+        {
+          "id": "right-head",
+          "type": "block",
+          "size": {
+            "px": 77
+          },
+          "window_drag": true,
+          "content": {
+            "mod": "kanade-strip",
+            "props": {
+              "part": "head"
+            }
+          }
+        },
+        {
+          "id": "halves",
+          "type": "column",
+          "divider": {
+            "width": 2,
+            "color": "#00000000",
+            "hover": "input"
+          },
+          "children": [
+            {
+              "id": "right-upper",
+              "type": "column",
+              "size": {
+                "weight": 55
+              },
+              "min": 140,
+              "resizable": false,
+              "children": [
+                {
+                  "id": "right-stack",
+                  "type": "stack",
+                  "active": "files",
+                  "children": [
+                    {
+                      "id": "files",
+                      "type": "block",
+                      "content": {
+                        "mod": "kanade-files",
+                        "props": {
+                          "part": "page"
+                        }
+                      }
+                    },
+                    {
+                      "id": "sessions",
+                      "type": "block",
+                      "content": {
+                        "mod": "kanade-sessions",
+                        "props": {
+                          "part": "page"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "right-lower",
+              "type": "column",
+              "size": {
+                "weight": 45
+              },
+              "min": 140,
+              "resizable": false,
+              "hidden": true,
+              "children": [
+                {
+                  "id": "low-head",
+                  "type": "block",
+                  "size": {
+                    "px": 36
+                  },
+                  "content": {
+                    "mod": "kanade-strip",
+                    "props": {
+                      "part": "low"
+                    }
+                  }
+                },
+                {
+                  "id": "right-stack-2",
+                  "type": "stack",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "right-foot",
+          "type": "block",
+          "size": {
+            "px": 46
+          },
+          "hidden": true,
+          "content": {
+            "mod": "kanade-strip",
+            "props": {
+              "part": "foot"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

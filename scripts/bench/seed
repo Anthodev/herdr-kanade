@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Fake work for the bench: Git repositories, shells, agents and a helper. Nothing real, no network.
+#   seed                    three spaces: kanade (Git, 2 agents, 1 helper), api (Git), notes (no Git)
+#   seed jj                 two more spaces: lab (jj sharing its folder with git, a bookmark), lab-fix (its workspace "fix", no .git)
+#   seed agent NAME STATE   an agent's new state: working, blocked, idle, child, exit
+# shellcheck source=scripts/bench/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+[[ -d $H ]] || die "no bench \"$NAME\""
+if [[ ${1:-} == agent ]]; then
+  [[ -e $R/agents/${2:?name} ]] || die "no agent $2: $(ls "$R/agents")"
+  echo "${3:?state}" >"$R/agents/$2"; exit 0
+fi
+
+space() { inside herdr-app do space.new --name "$1" --folder "$H/code/$1" "${@:2}"; }
+if [[ ${1:-} == jj ]]; then
+  command -v jj >/dev/null || die "no jj"
+  [[ ! -e $H/code/lab ]] || die "already there"
+  (
+    export HOME=$H JJ_CONFIG=/dev/null JJ_USER=Bench JJ_EMAIL=bench@example.invalid GIT_CONFIG_NOSYSTEM=1
+    mkdir -p "$H/code/lab"; cd "$H/code/lab"
+    jj git init --quiet --colocate; printf '# lab\n' >README.md; printf '1\n2\n' >notes.txt
+    jj commit --quiet -m "First version"; jj bookmark create --quiet trial -r @-
+    jj workspace add --quiet --no-colocate --name fix -r trial ../lab-fix
+    printf '1\n3\n4\n' >notes.txt; printf 'new\n' >added.txt
+  )
+  # The sandbox sees none of what is installed in your home: before this, it is a machine without jj.
+  cp -L "$(command -v jj)" "$R/bin/jj"
+  space lab --focus false >/dev/null; space lab-fix --focus false >/dev/null
+  echo "seeded: spaces lab, lab-fix"; exit 0
+fi
+
+repo() {
+  local dir=$H/code/$1 branch=$2
+  [[ ! -e $dir ]] || return 0
+  mkdir -p "$dir/src"
+  (
+    cd "$dir"; export HOME=$H GIT_CONFIG_NOSYSTEM=1
+    git init -q -b main; git config user.name Bench; git config user.email bench@example.invalid
+    git config commit.gpgsign false
+    printf '# %s\n' "$1" >README.md
+    for i in {1..12}; do printf 'export const n%s = %s;\n' "$i" "$i"; done >src/main.js
+    printf '{"name":"%s"}\n' "$1" >package.json
+    git add -A; git commit -qm "First version"; git switch -qc "$branch"
+    sed -i 's/n3 = 3/n3 = 33/;/n7/d' src/main.js; printf 'export const added = true;\n' >src/added.js
+  )
+}
+repo kanade right-column; repo api fix-login; mkdir -p "$H/code/notes"
+
+agent() { jq -nc --arg p "$R/bin/fake-agent" --arg n "$1" --arg a "$2" --arg s "$3" '[$p,$n,$a,$s]'; }
+first=$(space kanade | jq -r .space)
+inside herdr-app do tab.new --space "$first" --name review --argv "$(agent review pi working)" >/dev/null
+inside herdr-app do tab.new --space "$first" --name tests --argv "$(agent tests claude-code idle)" >/dev/null
+space api --focus false >/dev/null; space notes --focus false >/dev/null
+for _ in {1..50}; do [[ -e $R/agents/tests ]] && break; sleep .1; done
+sleep .5; echo child >"$R/agents/review"
+echo "seeded: spaces kanade, api, notes; agents review, tests; helper review-1"

@@ -1,0 +1,23 @@
+#!/bin/bash
+# A program that reports an agent's state (OSC 7501) and does nothing else.
+#   fake-agent NAME [APP] [STATE]
+# Write a state (working, blocked, idle) in $KANADE_BENCH_ROOT/agents/NAME to change it, "child"
+# to start a helper with `hc run`, "exit" to stop.
+name=${1:?name} app=${2:-pi} state=${3:-idle}
+root=${KANADE_BENCH_ROOT:-${HOME%/home}}
+file=$root/agents/$name kids=0
+mkdir -p "$root/agents"
+say() { printf '\033]7501;state=%s:app=%s\033\\' "$1" "$app"; printf '%s: %s\n' "$name" "$1"; }
+say "$state"; : >"$file"
+while :; do
+  read -r next <"$file" || next=
+  if [[ -n $next ]]; then
+    : >"$file"
+    case $next in
+      exit) exit 0 ;;
+      child) kids=$((kids + 1)); hc run --bg --cwd "$PWD" -- "$0" "$name-$kids" "$app" working ;;
+      *) say "$next" ;;
+    esac
+  fi
+  sleep .2
+done

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Real pointer and keyboard events in the bench's window, played in order in one go:
+#   input move X Y | click X Y | shift-click X Y | right X Y | double X Y | drag X1 Y1 X2 Y2 [ms]
+#         glide X1 Y1 X2 Y2 ms | down X Y | release | scroll X Y PX | key ctrl+shift+k
+#         text "abc" | wait ms | stamp
+# Several can follow each other: input click 10 20 wait 300 key Escape
+# shellcheck source=scripts/bench/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+(($#)) || die "usage: input move X Y | click X Y | right X Y | drag X1 Y1 X2 Y2 | key NAME ... (see the file)"
+[[ -n $(bench_pid) ]] || die "no bench \"$NAME\" is running (scripts/bench/up)"
+build_input
+inside bench-input "$@"

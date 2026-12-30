@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Spaces",
+  "focusable": true,
+  "logo": { "file": "herdr.svg", "from": "the installed Herdr app (herdr-app.svg)", "license": "Apache-2.0", "notice": "licenses/herdr-logo-NOTICE" }
+}

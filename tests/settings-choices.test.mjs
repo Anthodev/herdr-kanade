@@ -1,0 +1,158 @@
+// kanade-settings: every choice, its default and the way back; the order of the mods; the rows made from lib/options.js.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { beforeEach, test } from "node:test";
+import { registerHooks } from "node:module";
+import { host, makeCx } from "./lib-stubs.mjs";
+
+// updates() and closeOverlay() are asked for by this mod alone.
+registerHooks({ load(url, context, next) {
+  const out = next(url, context);
+  return url.startsWith("data:") && decodeURIComponent(url).includes("export const theme = ") ? { ...out, source: `${out.source}\nexport const updates = () => h.updates ?? null, closeOverlay = () => {};` } : out;
+} });
+const from = "../mods/kanade-settings/";
+const { choices, choose, changed, keysOf, modeNow, setMode, setTheme, themeNow, toDefault, turn, reset, takeBack } = await import(`${from}choices.js`);
+const { columnChanged, columnOf, columnReset, modsBack, moved, reordered, rightBack, sameFrom, turned } = await import(`${from}column.js`);
+const { familiesFor } = await import(`${from}font-section.js`), { rowsIn, sectionsNow } = await import(`${from}sections.js`);
+const { OPTIONS, SECTIONS } = await import(`${from}options.js`), { MODS } = await import(`${from}mods.js`);
+
+const FILE = "/app/settings.json", found = { v: 1, mods: [{ id: "reviews", name: "Reviews", overlay: false, author: "Ines M." }, { id: "ports", name: "Ports", overlay: false }, { id: "pop", name: "Pop", overlay: true }] };
+const file = () => JSON.parse(host.files[FILE] ?? "{}"), right = (page = {}, low = {}) => ({ v: 1, open: true, page, low });
+/** What Herdr does once the file is written. */
+const follow = async () => { await choices.queue; host.options = { ...file().layouts?.["herdr-kanade"] }; choices.settle(); };
+const win = () => ({ open: {}, find: {}, all: {}, finding: "", held: null, inside: false, kept: [], flip(key) { this.open[key] = !this.open[key]; }, pick(f) { f(); } });
+const cx = makeCx();
+beforeEach(async () => { await choices.queue; choices.pending.clear(); choices.trouble = ""; Object.assign(host, { options: {}, shared: {}, files: {}, runs: [], spaces: [{ id: "a" }, { id: "b" }], focused: { space: "a", pane: "p1" }, settings: { ...host.settings, theme: "kanade-mocha" }, updates: { mode: "auto" }, fonts: ["Geist"] }); });
+
+test("an option shows at once, is written, and leaves nothing at its default", async () => {
+  for (const [key, o] of Object.entries(OPTIONS)) {
+    const other = o.kind === "switch" ? !o.default : o.choices.find(choice => choice.value !== o.default).value;
+    choose(key, other); assert.equal(choices.of(key), other, key); assert.ok(changed(key), key);
+    await follow(); assert.deepEqual(file(), { layouts: { "herdr-kanade": { [key]: other } } }, key); assert.equal(choices.of(key), other, key);
+    toDefault([key]); await follow(); assert.deepEqual(file(), {}, key); assert.ok(!changed(key), key);
+  }
+});
+test("two quick choices end on the last, and what someone else wrote stays", async () => {
+  host.files[FILE] = JSON.stringify({ zoom: 1.2, layouts: { other: { a: 1 } } });
+  choose("density", "compact"); choose("density", "normal"); choose("strip", "bottom"); await choices.queue;
+  assert.deepEqual(file(), { zoom: 1.2, layouts: { other: { a: 1 }, "herdr-kanade": { strip: "bottom" } } });
+});
+test("a file that isn't JSON is left alone: the choice goes back and says why", async () => {
+  host.files[FILE] = "{ oops"; choose("motion", false); assert.equal(choices.of("motion"), false);
+  await choices.queue; assert.equal(host.files[FILE], "{ oops"); assert.equal(choices.of("motion"), true); assert.match(choices.trouble, /valid JSON/);
+  host.files[FILE] = "{}"; choose("motion", false); await choices.queue; assert.equal(choices.trouble, ""); assert.equal(file().layouts["herdr-kanade"].motion, false);
+});
+test("a write that never answers doesn't hold the next ones", async () => {
+  choices.queue = new Promise(() => {}); choices.left = 1; choices.asked = Date.now() - 5000;
+  choose("strip", "bottom"); await choices.queue; assert.equal(file().layouts["herdr-kanade"].strip, "bottom"); assert.equal(choices.left, 0);
+});
+test("the theme: null at its default, asked again when Herdr's own covers it", () => {
+  setTheme("kanade-dark"); assert.equal(host.shared["kanade.theme"].name, "kanade-dark"); assert.ok(changed("theme"));
+  setTheme("kanade-mocha"); assert.equal(host.shared["kanade.theme"], null);
+  const now = Date.now; Date.now = () => now() + 60_000;
+  try {
+    host.settings.theme = "nord"; assert.deepEqual(themeNow(), { name: "kanade-mocha", over: "nord" }); assert.ok(changed("theme"));
+    setTheme("kanade-mocha"); assert.ok(host.shared["kanade.theme"].at); assert.equal(themeNow().over, "");
+  } finally { Date.now = now; }
+});
+test("the updates: what kanade-update would do alone is the default", () => {
+  assert.equal(modeNow(), "notify"); setMode("auto"); assert.deepEqual(host.shared["kanade.updates"], { v: 1, mode: "auto" }); setMode("notify"); assert.equal(host.shared["kanade.updates"], null);
+  host.updates = { mode: "off" }; assert.equal(modeNow(), "off"); setMode("notify"); assert.deepEqual(host.shared["kanade.updates"], { v: 1, mode: "notify" });
+  assert.match(readFileSync(new URL("../mods/kanade-update/update/release.js", import.meta.url), "utf8"), /if \(herdrUpdates\?\.mode === "off" \|\| herdrUpdates\?\.off_because\) return "off";/);
+});
+test("the column: someone else's mods where they stand, one that is gone if it was on, an overlay offered off", () => {
+  assert.deepEqual(columnOf(null, found).map(m => [m.id, m.on, m.author]), [["files", true, "Kanade"], ["sessions", true, "Kanade"], ["reviews", false, "Ines M."], ["ports", false, ""], ["pop", false, ""]]);
+  const raw = { v: 1, on: { old: true, gone: false }, order: ["old", "gone", "sessions"] };
+  assert.deepEqual(columnOf(raw, found).map(m => m.id).slice(0, 2), ["old", "sessions"]); assert.ok(columnOf(raw, found)[0].gone); assert.ok(!columnOf(raw, null)[0].gone);
+  assert.ok(columnOf({ v: 1, on: { pop: true }, order: ["pop"] }, found).some(m => m.id === "pop"));
+});
+test("turned on, a mod stays where it was shown; moved, those not shown keep their place", () => {
+  const on = turned(null, found, "ports", true); assert.deepEqual(columnOf(on, found).map(m => m.id), columnOf(null, found).map(m => m.id)); assert.equal(on.on.ports, true); assert.equal(on.on.reviews, undefined);
+  const list = ["files", "notes", "sessions"]; assert.deepEqual(moved(list, "files", "sessions", true), ["notes", "sessions", "files"]); assert.deepEqual(moved(list, "sessions", "files", false), ["sessions", "files", "notes"]); assert.equal(moved(list, "files", "x", true), list);
+  assert.deepEqual(reordered({ v: 1, on: {}, order: ["files", "gone", "notes", "sessions"] }, null, ["sessions", "files", "notes"]).order, ["sessions", "gone", "files", "notes"]);
+});
+test("a reset of the mods, then its undo: only what was chosen since stays", async () => {
+  host.shared["kanade.found"] = found; host.shared["kanade.mods"] = { v: 1, on: { reviews: true, files: false, machine: false }, order: ["reviews", "files", "sessions"] }; host.shared["kanade.right"] = right({ a: "reviews", b: "sessions" });
+  const was = structuredClone(host.shared); host.options = { quick_size: "75" }; host.files[FILE] = JSON.stringify({ layouts: { "herdr-kanade": { quick_size: "75" } } });
+  reset("mods", "Mods"); await follow();
+  assert.deepEqual(host.shared["kanade.mods"], { v: 1, on: {}, order: ["files", "sessions", "reviews"], tab: {} }); assert.deepEqual(file(), {}); assert.ok(!keysOf("mods").some(changed)); assert.notEqual(host.shared["kanade.right"].page.a, "reviews");
+  // kanade-core may show another one meanwhile; the person turns one off.
+  host.shared["kanade.right"].page.a = "files"; turn("files", false);
+  await takeBack(); await follow();
+  assert.deepEqual(host.shared["kanade.mods"], { v: 1, on: { reviews: true, files: false, machine: false }, order: was["kanade.mods"].order, tab: {} }); assert.deepEqual(host.shared["kanade.right"].page, { a: "reviews", b: "sessions" }); assert.equal(file().layouts["herdr-kanade"].quick_size, "75");
+  await takeBack(); assert.equal(host.shared["kanade.mods"].on.files, false);
+});
+test("what a space shows goes back unless it was changed since", () => {
+  const was = right({ a: "x", b: "notes" }), left = right({ a: "notes", b: "files" }), on = ["files", "notes", "sessions"];
+  assert.deepEqual(rightBack(right({ a: "sessions", b: "sessions" }), was, left, on).page, { a: "x", b: "sessions" }); assert.deepEqual(rightBack(left, was, left, on).page, was.page);
+  assert.ok(!columnChanged(null)); assert.ok(columnChanged({ v: 1, on: {}, order: ["notes"] })); assert.ok(!columnChanged({ v: 1, on: { machine: false }, order: [] }));
+  assert.equal(columnReset({ v: 1, on: { machine: false }, order: [] }, { right: right(), on, follow: "space" }, ["a"]).mods.on.machine, false);
+  assert.deepEqual(modsBack({ v: 1, on: {}, order: on }, { v: 1, on: { files: false }, order: on }, { v: 1, on: {}, order: on }).on, { files: false });
+});
+test("same everywhere starts with what is on screen", async () => {
+  host.shared["kanade.right"] = right({ a: "sessions", b: "files", "*": "files" }, { "*": "files" }); choose("follow", "same"); await choices.queue;
+  assert.equal(host.shared["kanade.right"].page["*"], "sessions"); assert.equal(host.shared["kanade.right"].low["*"], undefined); assert.equal(sameFrom({ right: right(), on: [], follow: "space" }, "notes", "files").low["*"], "files");
+});
+
+test("every key of a section has its row, a new option too", () => {
+  OPTIONS.brand_new = { kind: "switch", label: "Brand new", icon: "zap", default: false }; SECTIONS.look.keys.push("brand_new");
+  try {
+    for (const { id } of sectionsNow()) { const keys = rowsIn(id, win()).map(row => row.key); assert.equal(new Set(keys).size, keys.length); for (const key of SECTIONS[id]?.keys ?? []) assert.ok(keys.includes(key.startsWith("mod:") ? `m-${key.slice(4)}` : `o-${key}`), key); }
+    for (const id of Object.keys(MODS)) assert.ok(rowsIn("mods", win()).some(row => row.key === `m-${id}`), id);
+  } finally { delete OPTIONS.brand_new; SECTIONS.look.keys.pop(); }
+  assert.deepEqual(sectionsNow().map(s => s.id), ["look", "spaces", "right", "mods", "updates"]); host.shared["kanade.mods"] = { v: 1, on: { notes: false }, order: [] }; assert.ok(!sectionsNow().some(s => s.id === "notes"), "no Notes section, on or off");
+});
+test("a changed row offers its default three ways; a useless one says why and keeps its value", () => {
+  host.options = { density: "compact", measures: "all" }; host.shared["kanade.mods"] = { v: 1, on: { machine: false }, order: [] };
+  const row = rowsIn("look", win()).find(r => r.key === "o-density"); assert.equal(row.acts[0].id, "back"); assert.ok(row.keys.delete && row.keys.backspace && row.menu); assert.equal(rowsIn("look", win()).find(r => r.key === "o-strip"), undefined);
+  const off = rowsIn("spaces", win()).find(r => r.key === "o-measures"); assert.equal(off.act, undefined); assert.equal(off.seg.off, true); assert.equal(off.seg.value, "all"); assert.match(off.desc, /machine row is off/);
+});
+test("an overlay in settings is offered off, any overlay, and chosen it turns on", () => {
+  host.shared["kanade.found"] = { v: 1, mods: [{ id: "herdr-jj", name: "Jujutsu", overlay: true }, { id: "dialog", name: "Dialog", overlay: true }] };
+  const rows = () => rowsIn("mods", win());
+  for (const id of ["herdr-jj", "dialog"]) { const row = rows().find(r => r.key === `m-${id}`); assert.ok(row, id); assert.equal(row.check, false, id); }
+  assert.equal(host.shared["kanade.mods"], undefined, "nothing turns it on by itself");
+  rows().find(r => r.key === "m-herdr-jj").act(cx);
+  assert.equal(host.shared["kanade.mods"].on["herdr-jj"], true); assert.equal(rows().find(r => r.key === "m-herdr-jj").check, true); assert.equal(rows().find(r => r.key === "m-dialog").check, false, "the other overlay stays off");
+});
+test("a mod opens a tab by default: in its Mods menu, kept through edits, reset and undo", async () => {
+  host.shared["kanade.found"] = found;
+  const row = id => rowsIn("mods", win()).find(r => r.key === `m-${id}`);
+  const tabRow = id => row(id).menu.rows({ go: f => f }).find(r => r.key === "tab-default");
+  assert.equal(row("notes"), undefined, "Notes is not offered any more");
+  assert.equal(tabRow("sessions").name, "Open in tab by default"); assert.equal(tabRow("sessions").check, false);
+  assert.equal(tabRow("quota"), undefined, "not a mod of the right column: nothing to open");
+  tabRow("sessions").act(cx);
+  assert.deepEqual(host.shared["kanade.mods"].tab, { sessions: true }); assert.equal(tabRow("sessions").check, true);
+  tabRow("reviews").act(cx);
+  assert.deepEqual(host.shared["kanade.mods"].tab, { sessions: true, reviews: true });
+  assert.equal(host.shared["kanade.mods"].on.reviews, undefined, "setting it does not turn it on");
+  assert.ok(columnChanged(host.shared["kanade.mods"]));
+  turn("files", false); assert.deepEqual(host.shared["kanade.mods"].tab, { sessions: true, reviews: true }, "turning a mod off keeps it");
+  assert.deepEqual(reordered(host.shared["kanade.mods"], found, ["sessions", "files"]).tab, { sessions: true, reviews: true }, "and so does reordering");
+  reset("mods", "Mods"); await follow();
+  assert.deepEqual(host.shared["kanade.mods"].tab, {}, "back to the defaults: the column again");
+  await takeBack(); await follow();
+  assert.deepEqual(host.shared["kanade.mods"].tab, { sessions: true, reviews: true }, "undone, it is back");
+});
+test("someone else's mod says so, and nothing turns it on by itself", () => {
+  host.shared["kanade.found"] = found; const row = rowsIn("mods", win()).find(r => r.key === "m-reviews");
+  assert.match(row.desc, /Someone else’s code/); assert.equal(row.check, false); assert.equal(host.shared["kanade.mods"], undefined); row.act(cx); assert.equal(host.shared["kanade.mods"].on.reviews, true);
+});
+test("a font: a few at first, what is typed, all of them; one that is gone keeps its choice", () => {
+  const names = Array.from({ length: 200 }, (_, i) => ({ value: `F${i}`, label: `Family ${i}` })), list = [{ value: "@kanade", label: "Geist" }, { value: "@herdr", label: "Same as Herdr" }, ...names];
+  assert.equal(familiesFor(list, "", "F150", false).length, 11); assert.equal(familiesFor(list, "", "F150", false).at(-1).value, "F150"); assert.equal(familiesFor(list, "", "@kanade", true), list); assert.deepEqual(familiesFor(list, " 15  fam", "", false).map(f => f.value), ["F15", "F115", ...Array.from({ length: 10 }, (_, i) => `F15${i}`)]); assert.equal(familiesFor(list, "zz", "", false).length, 0);
+  host.shared["kanade.fonts"] = { v: 1, mono: "Gone Mono" }; const row = rowsIn("look", win()).find(r => r.key === "o-font:mono"); assert.equal(row.detail, "Gone Mono, not installed"); assert.match(row.desc, /JetBrains Mono stands in/); assert.equal(host.shared["kanade.fonts"].mono, "Gone Mono");
+  toDefault(["font:mono"]); assert.deepEqual(host.shared["kanade.fonts"], { v: 1 });
+});
+test("updates: the line of kanade-update as it is; under the pointer an action that is over keeps its place, dead", () => {
+  const w = win(), keys = () => rowsIn("updates", w).map(r => r.key);
+  host.shared["kanade.update"] = { v: 1, state: "available", latest: "1.2.0", installed: "1.1.0", canUndo: true, notes: [{ version: "1.2.0", markdown: "x" }] };
+  assert.deepEqual(keys(), ["o-updates", "u-now", "u-check", "u-apply", "u-undo", "u-notes"]); assert.equal(rowsIn("updates", w)[1].detail, "1.2.0 is available"); rowsIn("updates", w)[3].act(); assert.equal(host.runs.at(-1)[0], "kanade-update.apply");
+  w.inside = true; host.shared["kanade.update"] = { v: 1, state: "updated", installed: "1.2.0", canUndo: true }; assert.deepEqual(keys(), ["o-updates", "u-now", "u-check", "u-apply", "u-undo", "u-notes"]);
+  const n = host.runs.length; rowsIn("updates", w)[3].act(); assert.equal(host.runs.length, n); w.inside = false; assert.deepEqual(keys(), ["o-updates", "u-now", "u-check", "u-undo"]);
+  w.inside = true; host.shared["kanade.update"] = { v: 1, state: "available", latest: "1.3.0", canUndo: true, error: "no" }; assert.deepEqual(keys(), ["o-updates", "u-now", "u-check", "u-undo", "u-apply", "u-notes"]); assert.equal(rowsIn("updates", w).at(-1).desc, "no");
+});
+test("a window dropped too low opens where a few rows can be used, whatever the height", async () => {
+  const { lowest } = await import(`${from}window.js`); assert.equal(lowest(900), 628); assert.ok(lowest(700) < lowest(900)); assert.equal(lowest(200), 0);
+});

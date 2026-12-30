@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Drives the bench's Herdr, inside the sandbox:
+#   do layout.select --stack s --child b    an app command (herdr-app do)
+#   do status | ls | commands | check DIR   herdr-app itself
+#   do hc ls --json                         herdr-core
+#   do -- PROGRAM ARGS                      any program, in the bench's environment
+# shellcheck source=scripts/bench/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+case ${1:-} in
+  "") die "usage: do <command> [args] | status | ls | commands | check <mod> | hc ... | -- <program> ..." ;;
+  --) shift; inside "$@" ;;
+  hc) inside "$@" ;;
+  check)
+    # A bare name is a mod installed in the bench.
+    dir=${2:?check <mod>}; [[ $dir == */* ]] || dir=$APP_HOME/mods/$dir
+    inside herdr-app check "$(cd "$dir" && pwd)" ;;
+  *.*) inside herdr-app do "$@" ;;
+  *) inside herdr-app "$@" ;;
+esac

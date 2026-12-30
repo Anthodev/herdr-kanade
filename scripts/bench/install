@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Copies mods, layouts, themes and keys from the repository into the bench, as real files:
+#   install [PATH...]       a mod folder, a layout or theme .json, or keys.json
+#   install [PATH...] --show NAME   then shows that layout
+# A mod's folder keeps its name. Without a path: everything in mods/, layouts/ and themes/.
+# shellcheck source=scripts/bench/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+[[ -d $APP_HOME ]] || die "no bench \"$NAME\""
+show="" paths=()
+while (($#)); do case $1 in --show) show=${2:?--show NAME}; shift 2 ;; *) paths+=("$1"); shift ;; esac; done
+if ((!${#paths[@]})); then
+  shopt -s nullglob; paths=("$REPO"/themes/*.json "$REPO"/mods/*/ "$REPO"/layouts/*.json)
+fi
+mkdir -p "$APP_HOME"/{mods,layouts,themes}
+for p in "${paths[@]}"; do
+  p=$(realpath "$p"); base=$(basename "$p")
+  if [[ -f $p/mod.json || -f $p/main.js ]]; then
+    # Built beside, then swapped, so Herdr never reads half a mod.
+    new=$APP_HOME/.new-$base; rm -rf "$new"; cp -rL "$p" "$new"
+    old=$R/tmp/old-$base; rm -rf "$old"
+    [[ ! -e $APP_HOME/mods/$base ]] || mv "$APP_HOME/mods/$base" "$old"
+    mv "$new" "$APP_HOME/mods/$base"; rm -rf "$old"
+  elif [[ $base == keys.json ]]; then
+    # Herdr's own keys stay: ours go beside them, as link.sh asks a person to do.
+    if [[ -f $APP_HOME/keys.json ]] && jq -s '.[0] * .[1]' "$APP_HOME/keys.json" "$p" >"$R/keys.new" 2>/dev/null; then mv "$R/keys.new" "$APP_HOME/keys.json"; else cp -L "$p" "$APP_HOME/keys.json"; fi
+  elif [[ $p == */themes/*.json ]] || jq -e '.ansi' "$p" >/dev/null 2>&1; then cp -L "$p" "$APP_HOME/themes/$base"
+  elif [[ $p == *.json ]]; then cp -L "$p" "$APP_HOME/layouts/$base"
+  else die "$p is no mod, layout, theme or keys.json"; fi
+  echo "installed $base"
+done
+[[ -z $show ]] || inside herdr-app do layout.switch --name "$show"

@@ -1,0 +1,208 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "Kanade probes",
+  "theme": "probe-mocha",
+  "background": "chrome",
+  "titlebar": "none",
+  "font": "JetBrains Mono",
+  "font_size": 13,
+  "ui_font": "Geist",
+  "terminal_padding": [
+    8,
+    12
+  ],
+  "options": {
+    "gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "default": "8",
+      "choices": [
+        {
+          "value": "0",
+          "label": "0"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "0": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 0,
+                "corners": null,
+                "border": {
+                  "width": 1,
+                  "color": "border"
+                }
+              }
+            }
+          }
+        },
+        "4": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 4
+              }
+            }
+          }
+        },
+        "12": {
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 12
+              }
+            }
+          }
+        }
+      }
+    },
+    "motion": {
+      "kind": "switch",
+      "label": "Motion",
+      "default": true
+    }
+  },
+  "children": [
+    {
+      "id": "side",
+      "type": "column",
+      "size": {
+        "px": 272
+      },
+      "min": 56,
+      "max": 400,
+      "resizable": false,
+      "children": [
+        {
+          "id": "rows",
+          "type": "block",
+          "content": {
+            "mod": "probe-rows"
+          }
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "row",
+      "padding": [
+        8,
+        0
+      ],
+      "resizable": false,
+      "children": [
+        {
+          "id": "main",
+          "type": "block",
+          "background": "chrome",
+          "content": {
+            "tab": "active",
+            "pane": {
+              "gap": 8,
+              "veil": 0.12,
+              "lone": true,
+              "corners": {
+                "radii": [
+                  10,
+                  10,
+                  10,
+                  10
+                ],
+                "outside": "chrome"
+              },
+              "background": "background",
+              "header": {
+                "content": {
+                  "mod": "probe-header"
+                },
+                "height": 36,
+                "position": "top",
+                "reveal": "always"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "right",
+      "type": "column",
+      "size": {
+        "px": 320
+      },
+      "min": 280,
+      "max": 480,
+      "resizable": false,
+      "children": [
+        {
+          "id": "strip",
+          "type": "block",
+          "content": {
+            "mod": "probe-right",
+            "props": {
+              "role": "strip"
+            }
+          },
+          "size": {
+            "px": 77
+          },
+          "window_drag": true
+        },
+        {
+          "id": "pages",
+          "type": "stack",
+          "active": "files",
+          "children": [
+            {
+              "id": "files",
+              "type": "block",
+              "content": {
+                "mod": "probe-right",
+                "props": {
+                  "role": "page",
+                  "id": "files"
+                }
+              }
+            },
+            {
+              "id": "notes",
+              "type": "block",
+              "content": {
+                "mod": "probe-right",
+                "props": {
+                  "role": "page",
+                  "id": "notes"
+                }
+              }
+            },
+            {
+              "id": "sessions",
+              "type": "block",
+              "content": {
+                "mod": "probe-right",
+                "props": {
+                  "role": "page",
+                  "id": "sessions"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

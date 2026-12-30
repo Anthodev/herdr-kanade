@@ -1,0 +1,8 @@
+{
+  "// how": "cp <any mod folder Herdr has loaded>/gpui-kit.d.ts lib/ && tsc -p lib/jsconfig.json. That file is Herdr's, written beside each mod, and stays out of Git.",
+  "compilerOptions": {
+    "target": "ES2022", "module": "ES2022", "moduleResolution": "bundler", "lib": ["ES2022"],
+    "checkJs": true, "strict": true, "noEmit": true, "skipLibCheck": true
+  },
+  "include": ["*.js", "gpui-kit.d.ts"]
+}

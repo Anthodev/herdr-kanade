@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Kanade",
+  "palette": [
+    { "title": "Kanade: Settings", "command": "kanade-core.settings", "group": "Kanade", "words": "layout theme font mods" },
+    { "title": "Kanade: Fold the left column", "command": "kanade-core.fold", "group": "Kanade", "words": "sidebar spaces" },
+    { "title": "Kanade: Show or close the right column", "command": "kanade-core.right", "group": "Kanade", "words": "files notes sessions panel" },
+    { "title": "Kanade: Hide or show names", "command": "kanade-core.hide-names", "group": "Kanade", "words": "screen share privacy" },
+    { "title": "Kanade: Undo", "command": "kanade-core.undo", "group": "Kanade" },
+    { "title": "Kanade: Repair the layout", "command": "kanade-core.repair", "group": "Kanade", "words": "reset layout file" }
+  ]
+}

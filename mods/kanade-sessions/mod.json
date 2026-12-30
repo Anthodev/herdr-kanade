@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Sessions",
+  "focusable": true,
+  "cloned_from": {
+    "name": "sessions",
+    "version": "0.1.21"
+  }
+}

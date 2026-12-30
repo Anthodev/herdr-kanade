@@ -1,0 +1,14 @@
+{
+  "layout:herdr-kanade": {
+    "cmd-shift-k": "kanade-core.go",
+    "ctrl-shift-k": "kanade-core.go",
+    "cmd-shift-b": "kanade-core.fold",
+    "ctrl-shift-b": "kanade-core.fold",
+    "alt-shift-b": "kanade-core.right",
+    "alt-shift-s": "kanade-core.settings",
+    "alt-shift-n": "kanade-core.hide-names",
+    "alt-shift-z": "kanade-core.undo",
+    "ctrl-`": "kanade-quick.toggle",
+    "alt-shift-t": "kanade-quick.toggle"
+  }
+}

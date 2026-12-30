@@ -1,0 +1,12 @@
+# Local tools
+/graft/
+/.ignore
+/.pi/
+/.trail/cache/
+
+# Written by Herdr next to each mod
+gpui-kit.d.ts
+/mods/*/jsconfig.json
+
+/tasks/
+/prototypes/

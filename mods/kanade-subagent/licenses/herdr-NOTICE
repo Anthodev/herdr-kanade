@@ -1,0 +1,10 @@
+Herdr
+https://herdr.dev
+https://github.com/herdrdev/herdr-app
+
+Licensed under the Apache License, Version 2.0 (herdr-LICENSE).
+
+lib/sessions.js, copied into the mods that use it, is a modified copy of `sessions.js` from
+Herdr's mod `sessions` (version 0.1.21), by way of kumi-sessions (MIT, Copyright (c) 2026
+Anthodev). It lists the sessions of some folders on any machine, keeps no cache on disk,
+doesn't search in their text, and reads what is running with one `ps`.

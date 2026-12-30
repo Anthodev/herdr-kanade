@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Sub-agent",
+  "cloned_from": {
+    "name": "kumi-subagent",
+    "version": "3.5.3"
+  }
+}
