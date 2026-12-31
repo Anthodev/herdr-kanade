@@ -167,7 +167,7 @@ export class Folder {
     this.watching = true;
     cx.spawn(async cx => {
       try {
-        if (this.real === undefined) this.real = onWindows(null) ? null : await exec("sh", ["-c", `cd "$1" && pwd -P`, "kanade-files", this.root]).then(r => r.code === 0 ? r.stdout.replace(/\n$/, "") : null, () => null);
+        if (this.real === undefined) this.real = onWindows(null) ? null : await exec("sh", ["-c", `cd "$1" && pwd -P`, "kanade-files", this.root]).then(r => r.code === 0 ? r.stdout.replace(/\n$/, "") : null, /** @returns {null} */ () => null);
         while (this.shown) {
           const paths = await (this.watch = watchFolder(this.root));
           if (!this.shown) break;

@@ -11,8 +11,19 @@ import { onWindows } from "./repo.js";
 const MOST = 10_000;
 export const psQuote = (/** @type {string} */ s) => `'${s.replace(/['‘’‚‛]/g, "$&$&")}'`;
 
+// dash reports the same cd error for missing (3) and inaccessible (4) folders.
 // The kind of an entry (d, f; a link: D, F, B when it points nowhere) and its name, then "+" when there are more.
-export const SCRIPT = `cd "$1" || exit 3; n=0
+export const SCRIPT = `cd "$1" 2>/dev/null || {
+  [ -d "$1" ] && exit 4
+  # A non-searchable parent also hides its children from test -d.
+  p=$1
+  while [ "\${p%/*}" != "$p" ]; do
+    p=\${p%/*}
+    if [ -d "$p" ]; then [ -x "$p" ] || exit 4; break; fi
+  done
+  exit 3
+}
+[ -r . ] || exit 4; n=0
 for p in * .[!.]* ..?*; do
   if [ -L "$p" ]; then if [ -d "$p" ]; then k=D; elif [ -e "$p" ]; then k=F; else k=B; fi
   elif [ -d "$p" ]; then k=d; elif [ -e "$p" ]; then k=f; else continue; fi
@@ -46,6 +57,9 @@ export async function listFolder(path, on) {
   if (onWindows(on)) r = await powershell();
   // The other machine may run Windows: only trying says so.
   else r = await exec("sh", ["-c", SCRIPT, "kanade-files", path], { on }).catch(e => { if (on && String(e).includes("cannot start sh: program not found")) return powershell(); throw e; });
-  if (r.code !== 0) throw new Error(/denied/i.test(r.stderr) ? "You may not read it" : /no such|cannot find|not a dir/i.test(r.stderr) ? "It isn’t there any more" : "It can’t be read");
-  return parseListing(r.stdout);
+  if (r.code === 0) return parseListing(r.stdout);
+  // The shell script reports explicit statuses. PowerShell falls back to stderr.
+  if (r.code === 4 || /denied/i.test(r.stderr)) throw new Error("You may not read it");
+  if (r.code === 3 || /no such|cannot find|not a dir/i.test(r.stderr)) throw new Error("It isn’t there any more");
+  throw new Error("It can’t be read");
 }

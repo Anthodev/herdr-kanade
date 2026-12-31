@@ -97,7 +97,7 @@ test("without jj: git alone, and jj isn't looked for each time; without git, not
 });
 test("jj that can't answer: a git branch still says where, a detached commit doesn't", async () => {
   const dir = repo(); commit(dir, { a: "1\n" }); fake = cmd => cmd === "jj" && { code: 1, stdout: "", stderr: "Config error: x" };
-  assert.equal((await R.readWhere(dir)).text, "main"); assert.equal(await R.readChanges(dir), null); git(dir, "switch", "-q", "--detach"); assert.equal(await R.readWhere(dir), undefined);
+  assert.equal((await R.readWhere(dir, "jj-broken")).text, "main"); assert.equal(await R.readChanges(dir, "jj-broken"), null); git(dir, "switch", "-q", "--detach"); assert.equal(await R.readWhere(dir, "jj-broken"), undefined);
 });
 test("the memory: shared, one read at a time on a machine, and only what is due", async () => {
   let now = 0, busy = 0, most = 0, reads = [], say = dir => where("git", "branch", dir);
@@ -112,12 +112,12 @@ test("the memory: shared, one read at a time on a machine, and only what is due"
   now = 1e6; await places.refresh([{ dir: "/w/2" }]); assert.equal(places.seen.size, 1);
 });
 test("what is shown: Herdr's branch at once, jj's bookmark over it, and no name when they are hidden", async () => {
-  const read = async (dir, where) => { fake = cmd => cmd === "jj" && (where ? { code: 0, stdout: `${JSON.stringify(where)}\n`, stderr: "" } : { code: 1, stdout: "", stderr: 'Error: There is no jj repo in "."' }); await R.places.refresh([{ dir }]); };
+  const read = async (dir, where) => { fake = cmd => cmd === "jj" && (where ? { code: 0, stdout: `${JSON.stringify(where)}\n`, stderr: "" } : { code: 1, stdout: "", stderr: 'Error: There is no jj repo in "."' }); await R.places.refresh([{ dir, on: "shown" }]); };
   const a = folder("shown-a"), b = folder("shown-b"), c = folder("shown-c"), hide = () => "x";
-  assert.equal(R.whereNow(a, null, null), undefined); assert.deepEqual(R.whereNow(a, null, "main"), where("git", "branch", "main")); assert.equal(R.whereNow(null, null, null), null);
+  assert.equal(R.whereNow(a, "shown", null), undefined); assert.deepEqual(R.whereNow(a, "shown", "main"), where("git", "branch", "main")); assert.equal(R.whereNow(null, "shown", null), null);
   await read(a, { wc: true, id: "kkmpptxz", at: "fix@", marks: ["one", "two", "three"] }); await read(b, null); await read(c, { wc: true, id: "kkmpptxz", at: "", marks: [] });
-  const jj = R.whereNow(a, null, "main"); assert.equal(R.textOf(jj), "one, two, …"); assert.equal(R.textOf(jj, hide), "x, x, …"); assert.equal(R.sayWhere(jj), "bookmark one, two, …, workspace fix"); assert.equal(R.sayWhere(jj, hide), "bookmark x, x, …, workspace x");
-  assert.equal(R.whereNow(b, null, null), null); assert.equal(R.textOf(R.whereNow(c, null, null), hide), "@ kkmpptxz"); assert.equal(R.sayWhere(R.whereNow(c, null, null), hide), "change kkmpptxz"); assert.equal(R.sayWhere(where("git", "detached at", "01234567"), hide), "detached at 01234567");
+  const jj = R.whereNow(a, "shown", "main"); assert.equal(R.textOf(jj), "one, two, …"); assert.equal(R.textOf(jj, hide), "x, x, …"); assert.equal(R.sayWhere(jj), "bookmark one, two, …, workspace fix"); assert.equal(R.sayWhere(jj, hide), "bookmark x, x, …, workspace x");
+  assert.equal(R.whereNow(b, "shown", null), null); assert.equal(R.textOf(R.whereNow(c, "shown", null), hide), "@ kkmpptxz"); assert.equal(R.sayWhere(R.whereNow(c, "shown", null), hide), "change kkmpptxz"); assert.equal(R.sayWhere(where("git", "detached at", "01234567"), hide), "detached at 01234567");
 });
 test("thirty folders cost little", { skip: noJj }, async t => {
   const dirs = []; for (let i = 0; i < 10; i++) { const a = repo(); commit(a, { a: "1\n" }); dirs.push(a, jjRepo(i % 2 ? "--colocate" : "--no-colocate"), folder()); }

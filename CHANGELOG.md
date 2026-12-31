@@ -12,6 +12,10 @@ Subtle shifts in background tone separate the workspace from the sidebars withou
 
 - feat(layout): initialize Herdr Kanade ([2a90c053704b](https://github.com/Anthodev/herdr-kanade/commit/2a90c053704be84b06dba865ce09d164054b0f8df79f0c46f35cee6e2dedc8eb))
 
+### Fixes
+
+- fix(files): distinguish missing folders from access errors across shells
+
 ### Changes
 
 - Notes is included in the source for this first release but is not shown in the active layout, settings or Go to; its code and data stay on disk.

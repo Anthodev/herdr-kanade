@@ -488,7 +488,21 @@ test("the files as they are: binary, empty, a pipe, a link to nothing, a very lo
   const list = await D.listFolder(dir, null); assert.deepEqual(list.list.map(e => [e.name, e.dir, e.broken]), [["in", true, false], ["way", true, false], ["-n\nb", false, false], ["bin", false, false], ["dead", false, true], ["empty", false, false], ["long", false, false], ["pipe", false, false]]);
   const none = P.emptyState(true), show = rel => F.readContent(dir, null, rel, none, 80);
   assert.equal((await show("bin")).why, "Binary file, 3 bytes"); assert.equal((await show("empty")).why, "Empty file"); assert.equal((await show("dead")).why, "A link that points nowhere"); assert.equal((await show("pipe")).why, "Not a file that can be read");
-  const long = await show("long"); assert.equal(long.lines.length, 80); assert.equal(long.more, 100_000 - 80); await assert.rejects(D.listFolder(join(dir, "nope"), null)); assert.deepEqual((await show("-n\nb")).lines, [" x"]);
+  const long = await show("long"); assert.equal(long.lines.length, 80); assert.equal(long.more, 100_000 - 80);
+  // Gone, and a file read as a folder, say the same; a folder that may not be read says so. Root reads past permissions, and Windows has no such modes.
+  await assert.rejects(D.listFolder(join(dir, "nope"), null), /isn’t there/); await assert.rejects(D.listFolder(join(dir, "bin"), null), /isn’t there/);
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    const locked = join(dir, "locked"), child = join(locked, "child");
+    mkdirSync(child, { recursive: true });
+    try {
+      chmodSync(locked, 0o111);
+      await assert.rejects(D.listFolder(locked, null), /may not read/);
+      chmodSync(locked, 0o000);
+      await assert.rejects(D.listFolder(locked, null), /may not read/);
+      await assert.rejects(D.listFolder(child, null), /may not read/);
+    } finally { chmodSync(locked, 0o755); }
+  }
+  assert.deepEqual((await show("-n\nb")).lines, [" x"]);
 });
 test("a folder: unfolded on demand, read again, changed while it shows", async () => {
   const dir = repo(); mkdirSync(join(dir, "src/ui"), { recursive: true }); mkdirSync(join(dir, "docs")); writeFileSync(join(dir, "src/ui/a.ts"), "1\n2\n"); writeFileSync(join(dir, "docs/x"), "x\n"); git(dir, "add", "-A"); git(dir, "commit", "-qm", "one"); writeFileSync(join(dir, "src/ui/a.ts"), "1\n3\n");
