@@ -7,14 +7,14 @@ Follow work on the left, type in the middle and review changes on the right.</p>
   <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
 <p align="center">
-  <a href="VERSION"><img alt="Development version 0.1.0" src="https://img.shields.io/badge/development-0.1.0-555"></a>
+  <a href="VERSION"><img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-555"></a>
   <a href="https://herdr.dev/"><img alt="Herdr App 0.1.21" src="https://img.shields.io/badge/Herdr%20App-0.1.21-555"></a>
   <a href="https://github.com/Anthodev/herdr-kanade/actions/workflows/ci.yml"><img alt="CI on develop" src="https://github.com/Anthodev/herdr-kanade/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-555"></a>
 </p>
 
 > [!IMPORTANT]
-> Kanade is in development. Install from a trusted source tree; no published release is required.
+> Kanade 0.1.0 is the first release. Install from a trusted source tree or a release archive.
 > **Quotas are on by default.** Opening the layout can contact providers and check GitHub for updates.
 > Read [Privacy](#privacy) before first use, especially if you have an OpenCode Go key.
 
@@ -172,7 +172,7 @@ Use layout settings for fonts, themes and mods. Hand edits to `layouts/herdr-kan
 
 ## Updates
 
-**Layout settings → Updates → New versions** controls checks for releases of `Anthodev/herdr-kanade` on GitHub. The version in [VERSION](VERSION) is not a release announcement. **Check now** works even in Off mode. Before the first release, a check can say “No release of Kanade yet”.
+**Layout settings → Updates → New versions** controls checks for releases of `Anthodev/herdr-kanade` on GitHub. **Check now** works even in Off mode.
 
 | Mode | What happens when a newer release exists |
 | --- | --- |
