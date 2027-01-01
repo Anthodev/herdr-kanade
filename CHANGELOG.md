@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- docs(kanade): document agent reliability and visibility controls
 - fix(preview): allow explicitly selected HTML pages in hidden directories
 - feat(quotas): support per-window visibility preferences
 - feat(sessions): add space, repository and all session scopes
