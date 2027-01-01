@@ -116,7 +116,7 @@ function ofTab(row, view) {
     key, name, icon: lead?.program ?? "puzzle", detail: [under && `+${under}`, age].filter(Boolean).join(GAP), say: line([name, count, tree && context]), title: line([name, count, folder(lead?.cwd, space.name), context]), open,
     peek, onHover: agent ? (inside, cx) => view.hover(key, inside, cx) : undefined,
     act: cx => view.showTab(tab, cx), unfold: folds ? cx => view.fold(key, open && !tab.helpers.length ? null : !open, cx) : undefined, menu: () => tabMenu(view, tab.id),
-    acts: [{ id: "close", icon: "x", name: "Close the tab", sure: space.tabs.length > 1 ? "Press again to close it" : "Press again to close it and its space", act: cx => view.closeTab(tab, cx) }],
-    edit: view.editOf(key, { name: tab.label, named: tab.named }, name), keys: { f2: cx => view.rename(key, cx), delete: cx => view.twice(key, "close", cx) }, ...view.dragOf("tab", tab.id, space.id),
+    acts: [{ id: "close", icon: "x", name: "Close the tab", act: cx => view.closeTab(tab, cx) }], middle: (/** @type {import("gpui-kit").Context} */ cx) => view.closeTab(tab, cx),
+    edit: view.editOf(key, { name: tab.label, named: tab.named }, name), keys: { f2: cx => view.rename(key, cx), delete: cx => view.closeTab(tab, cx) }, ...view.dragOf("tab", tab.id, space.id),
   };
 }

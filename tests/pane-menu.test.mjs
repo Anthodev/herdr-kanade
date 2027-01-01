@@ -110,11 +110,34 @@ test("how much changed: the folder of Files, unless the pane is in a repository 
   assert.deepEqual(await at("/r/app/inner"), ["2 files", ["/r/app/inner"]]); assert.deepEqual(await at("/r/app/inner/lib"), ["2 files", ["/r/app/inner"]]); assert.deepEqual(await at("/r/out/lib"), ["4 files", ["/r/out"]]); assert.deepEqual((await at("/r/else"))[0], "");
   h.asked = []; await lookAt({ ...h.panes[0], cwd: "/r/new" }); assert.ok(h.asked.length > 0 && h.asked.filter(([cmd]) => cmd === "jj").every(quiet)); h.exec = null;
 });
-test("Close asks twice, in both menus", () => {
-  for (const rowsOf of [m => headRows(m, "a", { share: null, repo: true, changes: "" }), m => terminalRowsOf(m, { pane: "a", terminal: "ta" }, [])]) {
-    scene(); const cx = makeCx(), m = menu();
+const paneMenus = [m => headRows(m, "a", { share: null, repo: true, changes: "" }), m => terminalRowsOf(m, { pane: "a", terminal: "ta" }, [])];
+test("closing a split still asks twice, even zoomed, in both menus", () => {
+  for (const rowsOf of paneMenus) for (const zoomed of [false, true]) {
+    scene(); h.panes[0].zoomed = zoomed; const cx = makeCx(), m = menu();
     find(rowsOf(m), "close").act(cx); assert.deepEqual(h.runs, []); assert.ok(!m.closed); assert.equal(find(rowsOf(m), "close").name, "Press again to close it");
     find(rowsOf(m), "close").act(cx); assert.deepEqual(h.runs, [["pane.close", { pane: "a" }]]); assert.ok(m.closed);
+  }
+});
+test("both menus close a lone pane as its tab on the first press, leaving the last tab's confirmation to Herdr", () => {
+  for (const rowsOf of paneMenus) for (const last of [false, true]) {
+    scene(["a"]); const m = menu();
+    if (!last) h.spaces[0].tabs.push({ id: "other", settled: true });
+    h.spaces.unshift({ id: "front", active: true, tabs: [{ id: "shown" }] });
+    h.panes.unshift({ pane: "b", tab: "shown", focused: true });
+    h.keys.push({ section: "global", keys: "ctrl-shift-x", action: "pane.close" });
+    const close = find(rowsOf(m), "close");
+    assert.equal(close.name, last ? "Close space…" : "Close"); assert.equal(close.detail, "Ctrl Shift X");
+    close.act(makeCx()); assert.ok(m.closed); assert.deepEqual(h.runs, [["tab.close", { id: "tab" }]]);
+  }
+});
+test("Close checks the clicked pane again: a new split survives and a missing target closes nothing", () => {
+  for (const rowsOf of paneMenus) {
+    scene(["a"]); const m = menu(), cx = makeCx(), close = find(rowsOf(m), "close");
+    h.panes.push(...members("b")); close.act(cx);
+    assert.deepEqual(h.runs, []); assert.ok(!m.closed);
+    h.panes.shift(); close.act(cx); assert.deepEqual(h.runs, []);
+    scene(); const split = find(rowsOf(menu()), "close"); h.panes.pop(); split.act(cx);
+    assert.deepEqual(h.runs, [["tab.close", { id: "tab" }]]);
   }
 });
 test("a right click in a window over the rest: nothing that would go to the pane behind", () => {

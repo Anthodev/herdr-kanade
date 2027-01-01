@@ -1,7 +1,7 @@
 // A row (`lib/row.js`): what it says at rest, and what it offers under the pointer (`hoverDetail`), without a redraw.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { byId, host, texts, tree } from "./lib-stubs.mjs";
+import { byId, host, makeCx, texts, tree } from "./lib-stubs.mjs";
 import { mix } from "../lib/color.js";
 const { midName, row } = await import("../lib/row.js");
 const { MS } = await import("../lib/motion.js");
@@ -520,4 +520,31 @@ test("detail columns on a narrow panel: wider than the room kept for a detail, t
   assert.equal(plus.set.min_w, undefined); assert.equal(plus.set.flex_none, true, "the run as it comes, no reserved column");
   assert.ok(texts(el).includes("a.js"));
   assert.equal(byId(el, "c/hit").set.accessibility_label, "a.js, +5");
+});
+
+test("middle: a press stopped on the hit target, run like an act, with no selection behind it — nothing while writing, dead or far", () => {
+  const seen = [], pressed = [], calls = [];
+  const press = e => pressed.push(e);
+  const spec = { key: "m", name: "Tab", act(cx) { seen.push(["act", cx]); }, middle(cx) { seen.push(["middle", cx]); } };
+  const el = row(spec, { id: "m", width: 320, press, run: (f, cx) => { calls.push(f); f(cx); } });
+  const hit = byId(el, "m/hit"), down = hit.on["on_mouse_down:middle"];
+  assert.equal(typeof down, "function", "the middle press stands on the whole row's hit target");
+  assert.equal(hit.on["on_mouse_down:left"], press, "the left press is unchanged beside it");
+  const cx = makeCx();
+  down({ button: "middle" }, cx);
+  assert.deepEqual(seen.map(([what]) => what), ["middle"], "the middle press, and nothing else");
+  assert.equal(seen[0][1], cx, "it gets the event's cx");
+  assert.equal(cx.stopped, 1, "propagation stopped there");
+  assert.equal(calls.length, 1, "run like act and unfold, in the caller's context");
+  assert.deepEqual(pressed, [], "no press behind it: no selection, no drag");
+  hit.on.on_click({}, cx);
+  assert.deepEqual(seen.map(([what]) => what), ["middle", "act"]); assert.equal(seen[1][1], cx, "the left click still answers as before");
+  const bare = row({ key: "m", name: "Tab", act() {} }, { id: "m", width: 320 });
+  assert.equal(byId(bare, "m/hit").on["on_mouse_down:middle"], undefined, "opt-in only: a row without it never had it");
+  const writing = row({ ...spec, edit: { value: "Tab", label: "Name" } }, { id: "m", width: 320, fields: { active: () => "m", element: () => ({}) } });
+  assert.equal(byId(writing, "m/hit").on["on_mouse_down:middle"], undefined, "nothing while the name is being written");
+  for (const o of [{ dead: true }, { far: true }]) {
+    const gone = row(spec, { id: "m", width: 320, ...o });
+    assert.equal(byId(gone, "m/hit").on["on_mouse_down:middle"], undefined, "nothing on a dead or far row");
+  }
 });

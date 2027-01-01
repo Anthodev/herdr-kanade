@@ -108,8 +108,8 @@ int main(int argc, char **argv) {
 		else if (!strcmp(verb, "shift-click")) {
 			x = NUM; y = NUM; move(x, y); key(KEY_LEFTSHIFT, 1); pause_ms(60); click(BTN_LEFT); pause_ms(30); key(KEY_LEFTSHIFT, 0);
 		}
-		else if (!strcmp(verb, "click") || !strcmp(verb, "right") || !strcmp(verb, "double")) {
-			uint32_t b = verb[0] == 'r' ? BTN_RIGHT : BTN_LEFT;
+		else if (!strcmp(verb, "click") || !strcmp(verb, "right") || !strcmp(verb, "middle") || !strcmp(verb, "double")) {
+			uint32_t b = verb[0] == 'r' ? BTN_RIGHT : verb[0] == 'm' ? BTN_MIDDLE : BTN_LEFT;
 			x = NUM; y = NUM; move(x, y); pause_ms(60); click(b);
 			if (verb[0] == 'd') { pause_ms(60); click(b); }
 		}

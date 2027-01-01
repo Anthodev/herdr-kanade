@@ -32,7 +32,7 @@ import { palette, skin } from "./theme.js";
  * @property {import("./gauge.js").Gauge | null} [gauge] @property {import("./gauge.js").Gauge[] | null} [gauges]
  * @property {boolean} [front] the current row, on the plate
  * @property {boolean} [check] a box to tick, and whether it is @property {boolean} [open]
- * @property {(cx: Context) => void} [act] @property {(cx: Context) => void} [unfold]
+ * @property {(cx: Context) => void} [act] @property {(cx: Context) => void} [unfold] @property {(cx: Context) => void} [middle] the middle press on the row: stopped there, with no selection or drag behind it; nothing while the row is being written, dead or far
  * @property {import("./float.js").MenuSpec | (() => import("./float.js").MenuSpec)} [menu] right click, Menu key, Shift F10
  * @property {Act[]} [acts] three at most, in place of the detail
  * @property {boolean} [aside] actions beside the detail, which stays (settings) @property {boolean} [pin] actions always seen (heads)
@@ -274,6 +274,7 @@ export function row(spec, o) {
       hit.child(line);
     } else if (tip && !writing && !quiet) hit.tooltip(tip);
     if (o.press && !writing) hit.on_mouse_down("left", o.press);
+    if (spec.middle && !writing) hit.on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); run(/** @type {(cx: Context) => void} */ (spec.middle), cx); });
     if (o.aim) hit.on_mouse_move(o.aim);
     if (spec.act && !writing) hit.on_click((_e, cx) => { if (!o.dropped?.()) run(/** @type {(cx: Context) => void} */ (spec.act), cx); });
     if (floats && spec.menu) {

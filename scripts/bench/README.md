@@ -26,6 +26,7 @@ scripts/bench/down                       # no process, no folder left (--keep, t
 - Positions are pixels of the window. The keyboard is a US one, and `text` types plain
   letters, digits and simple punctuation.
 - `input shift-click X Y` holds Shift during the click.
+- `input middle X Y` sends a real middle-button click (`BTN_MIDDLE`), for the close-on-middle-click path.
 - `input scroll` reaches nothing in Herdr: GPUI drops KWin's fake wheel. Use `wheel.py`.
 - herdr-core works out `PATH` again for each terminal and puts `$R/bin` last: a fake `pi` or `claude` there loses to
   the real program of the same name (`/usr/bin/pi` is a calculator). Put it first in the bench's own shell:

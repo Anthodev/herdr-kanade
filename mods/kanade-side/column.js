@@ -308,7 +308,16 @@ export class Column {
   }
 
   /** @param {Tab} tab @param {Context} cx */
-  closeTab(tab, cx) { this.dropped.add(this.spaceAt(tab.space)?.tabs.length === 1 ? `s-${tab.space}` : `t-${tab.id}`); run("tab.close", { id: tab.id, confirmed: true }); cx.notify(); }
+  closeTab(tab, cx) {
+    const now = this.tabAt(tab.id);
+    if (!now) return;
+    // At once, ordinarily. Never `confirmed`: were this the space's last tab by the time Herdr acts, it asks
+    // before the space goes too — that answer is the one warning, with no second press on top of it. A tab
+    // known to be last is not dropped yet, in case the answer is refused.
+    if (now.space.tabs.length > 1) this.dropped.add(`t-${tab.id}`);
+    run("tab.close", { id: tab.id });
+    cx.notify();
+  }
   /** @param {Space} space @param {Context} cx */
   closeSpace(space, cx) { this.dropped.add(`s-${space.id}`); run("space.close", { id: space.id, confirmed: true }); cx.notify(); }
 

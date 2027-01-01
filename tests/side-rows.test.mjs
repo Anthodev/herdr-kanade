@@ -465,6 +465,35 @@ test("the global choice re-reads its space when pressed; gone, it starts nothing
   assert.deepEqual(spacesMade, [[null, cx, null]], "opened with no space at all: a space is made, as before");
 });
 
+test("closing a tab is at once by ×, Delete, middle and menu; never confirmed, so a last tab is Herdr's to ask", () => {
+  h.options = {};
+  const cx = { notify() {} }, closed = [];
+  const t1 = tab("t1", "/w/x"), sp2 = space("/w/x", { tabs: [t1, tab("t2", "/w/x")] });
+  const v = { rail: false, fold: () => {}, editOf: () => null, dragOf: () => ({}), rename: () => {}, showTab: () => {}, twice: () => { throw new Error("a second press"); }, closeTab: (t, c) => closed.push([t, c]), arms: { drop: () => {}, is: () => false }, tabAt: id => sp2.tabs.some(t => t.id === id) ? { space: sp2, tab: t1 } : null };
+  const item = itemOf({ key: "t-t1", kind: "tab", lv: 1, scope: [], state: null, space: sp2, tab: t1 }, v);
+  assert.equal(item.acts[0].sure, undefined);
+  item.acts[0].act(cx); item.keys.delete(cx); item.middle(cx);
+  const close = menuRows(item.menu()).find(r => r.key === "close");
+  assert.deepEqual([close.name, close.sure], ["Close the tab", undefined]);
+  close.act(cx);
+  assert.deepEqual(closed, [[t1, cx], [t1, cx], [t1, cx], [t1, cx]], "each path, on the first press");
+  const col = Object.create(Column.prototype);
+  col.world = { spaces: [sp2], machines: [] }; col.dropped = new Set();
+  h.runs.length = 0;
+  col.closeTab(t1, cx);
+  assert.deepEqual(h.runs, [["tab.close", { id: "t1" }]], "ordinary: not confirmed either, in case it is the last tab by then");
+  assert.ok(col.dropped.has("t-t1"));
+  h.runs.length = 0; col.dropped.clear();
+  col.world = { spaces: [{ ...sp2, tabs: [t1] }], machines: [] };
+  col.closeTab(t1, cx);
+  assert.deepEqual(h.runs, [["tab.close", { id: "t1" }]]);
+  assert.equal(col.dropped.size, 0, "not dropped before the answer");
+  h.runs.length = 0;
+  col.world = { spaces: [], machines: [] };
+  col.closeTab(t1, cx);
+  assert.deepEqual(h.runs, [], "a tab gone since its row was drawn closes nothing");
+});
+
 test("a new tab names its space at the host even when inactive, and a gone space starts nothing", () => {
   h.options = {};
   const cx = { notify() {}, timer: { after() {} } }, col = Object.create(Column.prototype), opened = [];

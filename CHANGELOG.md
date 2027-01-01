@@ -6,6 +6,10 @@
 
 - feat(spaces): launch terminals and agents from the space menu
 
+### Fixes
+
+- fix(tabs): close tabs in one click and confirm before closing a space
+
 ## [0.1.0] - 2026-12-31
 
 Kanade is a native Herdr App layout built around a single design language. Shells, coding agents, and files share the same compact row. An icon tells you what you’re looking at. A thin stroke of color tells you what needs attention.

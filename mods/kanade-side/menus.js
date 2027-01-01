@@ -49,12 +49,12 @@ export function tabMenu(view, id) {
   return { label: found ? tabName(found.tab) : "Tab", rows: m => {
     const now = view.tabAt(id);
     if (!now) return [];
-    const { tab, space } = now, gap = tab.helpers.length ? 8 : 0;
+    const { tab } = now, gap = tab.helpers.length ? 8 : 0;
     return [
       { key: "go", icon: "corner-down-left", name: "Show", act: m.go(cx => view.showTab(tab, cx)) },
       ...tab.helpers.map((helper, i) => ({ ...helperRow(view, m, helper), gap: i ? 0 : 8 })),
       { key: "rename", gap, icon: "pen-line", name: "Rename", detail: "F2", act: m.go(cx => view.rename(`t-${id}`, cx)) },
-      ...inWords(view, m, id, [{ id: "close", icon: "x", name: "Close the tab", sure: space.tabs.length > 1 ? "Press again to close it" : "Again, to close its space too", act: cx => view.closeTab(tab, cx) }]),
+      ...inWords(view, m, id, [{ id: "close", icon: "x", name: "Close the tab", act: cx => view.closeTab(tab, cx) }]),
     ];
   } };
 }

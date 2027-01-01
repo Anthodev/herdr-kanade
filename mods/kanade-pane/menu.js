@@ -42,11 +42,20 @@ function repoRow(where, changes) {
   return { key: "branch", icon: "git-branch", name: where === null ? "No repository" : "Looking for a repository…", ink: "low" };
 }
 
-/** What asks for a second press, in the same words as elsewhere. @param {Menu} m @param {string} name @param {string} sure @param {string} detail @param {() => void} act @param {number} gap @returns {Item} */
-const twice = (m, name, sure, detail, act, gap) => {
-  const armed = m.arms.is("close");
-  return { key: "close", gap, icon: armed ? "check" : "x", name: armed ? sure : name, detail: armed ? "" : detail, act: cx => { if (m.arms.press("close", cx)) m.go(act)(cx); } };
-};
+/** A lone pane closes its tab. Herdr asks before that closes a space; only splits need our second press.
+ * @param {Menu} m @param {Pane} target @param {number} [gap] @returns {Item} */
+function closeRow(m, target, gap = 0) {
+  const { pane, tab } = target, members = () => panes().filter(p => p.tab === tab);
+  const alone = members().length === 1, armed = !alone && m.arms.is("close");
+  const name = alone && spaceOf(target)?.tabs.length === 1 ? "Close space…" : "Close";
+  return { key: "close", gap, icon: armed ? "check" : "x", name: armed ? "Press again to close it" : name, detail: armed ? "" : shortcut("pane.close"), act: cx => {
+    // A split may have appeared since the menu was drawn. Never close its tab in that case.
+    const now = members();
+    if (!now.some(p => p.pane === pane)) return;
+    if (now.length === 1) m.go(() => { run("tab.close", { id: tab }); })(cx);
+    else if (m.arms.press("close", cx)) m.go(() => { run("pane.close", { pane }); })(cx);
+  } };
+}
 
 /** What both menus do to a pane. @param {Menu} m @param {Pane} pane @returns {Items} */
 function paneRows(m, { pane, tab, zoomed }) {
@@ -57,8 +66,6 @@ function paneRows(m, { pane, tab, zoomed }) {
     several && { key: "zoom", icon: zoomed ? "minimize-2" : "maximize-2", name: zoomed ? "Show the others" : "Fill the space", detail: shortcut("pane.zoom"), act: act("pane.zoom") },
   ];
 }
-/** @param {Menu} m @param {string} pane @param {number} [gap] */
-const closeRow = (m, pane, gap = 0) => twice(m, "Close", "Press again to close it", shortcut("pane.close"), () => { run("pane.close", { pane }); }, gap);
 
 /**
  * The menu of a head.
@@ -75,7 +82,7 @@ export function headRows(m, id, { share, repo, changes }) {
   ]).filter(Boolean);
   rows.push(...helpers.map((helper, i) => /** @type {Item} */ ({ key: `h-${helper.id}`, gap: i || !rows.length ? 0 : 8, icon: helper.program ?? "bot", name: names("label", helper.name, helper.program?.name), state: stateOf(helper.status), detail: since(helper.since),
     say: `${names("label", helper.name, helper.program?.name)}, sub-agent`, act: !helper.kid || helper.kid.can.includes("read") ? m.go(() => openHelper(helper)) : undefined })));
-  rows.push(...paneRows(m, pane), closeRow(m, id));
+  rows.push(...paneRows(m, pane), closeRow(m, pane));
   return rows;
 }
 
@@ -114,7 +121,7 @@ export function terminalRowsOf(m, target, links) {
     pane && { key: "rename", icon: "pen-line", name: "Rename", detail: shortcut("pane.rename"), act: m.go(() => { run("pane.rename", { pane: pane.pane }); }) },
     term && { key: "clicks", gap: 8, icon: "mouse-pointer-click", name: toProgram ? "Right click opens this menu" : "Send right clicks to the program", title: "Shift and a right click always open this menu", act: m.go(() => { run("terminal.right_click", { terminal: target.terminal, to: toProgram ? "menu" : "program" }); }) },
     parent && pane && { key: "back", icon: "undo-2", name: "Send back to its agent", detail: names("label", parent.name || telling(parent), parent.program?.name), act: m.go(() => { run("terminal.park", { terminal: target.terminal }); }) },
-    pane && closeRow(m, pane.pane, term ? 0 : 8),
+    pane && closeRow(m, pane, term ? 0 : 8),
   ];
 }
 const telling = (/** @type {any} */ t) => nameOf(/** @type {any} */ ({ terminal: t.address, title: t.title, program: t.program }));
