@@ -17,6 +17,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { main as syncInstall } from "../scripts/sync-install.mjs";
+import { MAX_RESUMES, createJournal, serializeJournal } from "../mods/kanade-update/update/journal.js";
 import {
   JOURNAL_ID, archivedBackupName, backupName, decodeBase64, journalId, ownErrors, manualCommands, newKeys, resumeCommand,
   shellWord,
@@ -702,12 +703,81 @@ test("auto stages in the background, swaps at the next start, and a swap killed 
   assert.equal(scriptState(dir), "swapped");
   rmSync(join(dir, "test-stop-after"));
   const fresh = updater(f, "c");
+  await fresh.tick(); // Start resume, then probe again immediately, even before its PID may be visible.
   await settle(fresh, dir, "done");
   assert.equal(journalOf(dir).attempts, 1, "one apply.sh resume");
   assert.equal(status(f).state, "updated");
   assert.equal(read(f.home, FILES.untouched), read(W.newTree, FILES.untouched));
   assert.ok(titles(f).includes(`Kanade updated to ${NEW}`));
 });
+
+/** A swapped copy with a controllable clock. Record detached launches without starting apply.sh. */
+function recovery(t, fields, onProbe) {
+  const f = fixture(t);
+  put(join(f.home, "mods/kanade-update/install/VERSION"), `${NEW}\n`);
+  const at = new Date();
+  const id = journalId(OLD, NEW, at);
+  const dir = join(f.home, "kanade/update", id);
+  const journal = createJournal({ id, mode: "copy", from: OLD, to: NEW });
+  put(join(dir, "journal.json"), serializeJournal({ ...journal, state: "swapped", ...fields }));
+  put(join(dir, "state"), `${fields.state ?? "swapped"}\n`);
+
+  const io = makeIo(f), exec = io.exec, launches = [];
+  io.now = () => at.getTime() + f.offset;
+  io.exec = async (command, args, options) => {
+    if (args.at(-1) === join(dir, "pid")) onProbe?.(dir);
+    if (args.includes(join(dir, "launch.sh"))) {
+      launches.push(args.at(-2));
+      return { code: 0, stdout: "", stderr: "" };
+    }
+    return exec(command, args, options);
+  };
+  return { f, dir, io, launches };
+}
+
+for (const [attempts, command] of [[0, "resume"], [MAX_RESUMES, "rollback"]]) {
+  test(`a detached ${command} gets time to take the PID lock, but a fresh failure retries immediately`, async t => {
+    const { f, dir, io, launches } = recovery(t, { attempts, launched: new Date().toISOString() });
+    put(join(dir, "exit"), attempts ? "resume 137\n" : "swap 137\n");
+    const u = new Updater(io);
+    await u.tick();
+    await u.tick();
+    assert.deepEqual(launches, [command], "the previous exit counts only once");
+    const fresh = new Updater(io);
+    f.offset += 19_999;
+    await fresh.tick();
+    assert.equal(journalOf(dir).attempts, attempts + 1, "grace survives a reload");
+    f.offset += 1;
+    await fresh.tick();
+    assert.deepEqual(launches, [command, command], "no PID or exit by the deadline");
+    put(join(dir, "exit"), `${command} 137\n`);
+    await fresh.tick();
+    assert.deepEqual(launches, [command, command, command], "the new exit ends the grace period");
+  });
+}
+
+test("Undo does not mistake the successful swap's exit for a failed rollback", async t => {
+  const { dir, io, launches } = recovery(t, { state: "done", settled: true });
+  put(join(dir, "exit"), "swap 0\n");
+  const u = new Updater(io);
+  await u.undo();
+  await u.tick();
+  assert.deepEqual(launches, ["rollback"]);
+  assert.equal(journalOf(dir).attempts, 0);
+});
+
+for (const attempts of [1, MAX_RESUMES]) {
+  test(`apply.sh finishes during the PID probe (attempts: ${attempts}): no extra resume or rollback`, async t => {
+    const { f, dir, io, launches } = recovery(t, { attempts }, dir => put(join(dir, "state"), "done\n"));
+    const u = new Updater(io);
+    await u.tick();
+    await u.tick();
+    assert.deepEqual(launches, []);
+    assert.equal(journalOf(dir).attempts, attempts);
+    assert.equal(journalOf(dir).settled, true);
+    assert.equal(status(f).state, "updated");
+  });
+}
 
 test("herdr-app check refusing a new mod stops the update before anything moves", async t => {
   const f = copyHome(t);

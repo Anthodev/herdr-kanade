@@ -855,4 +855,4 @@
 100644 8a3cc418c26a2a98fb4e56b1b683fd0f689103d1cc43b41300fa25e237772ab6 mods/kanade-update/update/release.js
 100644 1fb0df7e541e82e586a65cd7291f753d627fd4c27ca9a4cf435e3766c43d384c mods/kanade-update/update/report.js
 100644 becc82378f79e45188af873399479f71cdfddfd6f90d50ef4a708290ebf26774 mods/kanade-update/update/shell.js
-100644 0c92cc8d364dde01be6aff749a07a31ecb7195124eadc5d22bb977517a333e33 mods/kanade-update/update/updater.js
+100644 f69d825a88ad5502c2e896c077cec13b6d9bac79946c0975a6736e34541f1f32 mods/kanade-update/update/updater.js
