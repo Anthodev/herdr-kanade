@@ -41,8 +41,10 @@ function tabRows(space, lv, { rail, tabs, helpers, open, showIdle, held = null, 
   const quiet = helpers === "folded" || (helpers === "current" && !space.active);
   for (const tab of space.tabs) {
     const key = `t-${tab.id}`, front = space.active && tab.active, visible = all || tab.all || front || tab.shell;
+    // The space badge and the tab indicator share the same activity check.
+    const live = busy(tab.helpers), running = live.some(h => h.status === "working");
     // Count panes, but visit each tab only once. The lead is already a member; helpers never are.
-    const count = tab.members.reduce((n, pane) => n + Number(pane.status === "idle"), 0);
+    const count = running ? 0 : tab.members.reduce((n, pane) => n + Number(pane.status === "idle"), 0);
     const reset = loose || (count && free.has(`idle:${key}`));
     const shown = reset ? visible || (reveal && count) : held.has(key);
     if (count) {
@@ -53,11 +55,11 @@ function tabRows(space, lv, { rail, tabs, helpers, open, showIdle, held = null, 
     }
     if (rail || !shown) continue;
     // Those with a state show by themselves. Open — by itself or by hand — shows the sub-agents it has seen and, for an agent, one last hour before them; closed, neither.
-    const fresh = loose || !held.has(key) || free.has(key), chosen = open[key] ?? (quiet ? false : undefined), live = busy(tab.helpers), agent = Boolean(tab.lead?.status);
+    const fresh = loose || !held.has(key) || free.has(key), chosen = open[key] ?? (quiet ? false : undefined), agent = Boolean(tab.lead?.status);
     const seen = !fresh ? tab.helpers.filter(h => held.has(`h-${h.id}`)) : chosen === false ? [] : chosen ? tab.helpers : open[`${key}-all`] ? live : few(live);
     const unfolded = (!fresh && agent && held.has(`${key}-h`)) || (chosen ?? seen.length > 0);
     const hidden = live.filter(h => !seen.includes(h)), more = fresh ? chosen !== false && hidden.length > 0 : held.has(`${key}-m`), folded = more ? [] : hidden;
-    const scope = [at, key], deep = /** @type {Row["lv"]} */ (lv + 1), folds = tab.helpers.length > 0 || agent, running = live.some(h => h.status === "working");
+    const scope = [at, key], deep = /** @type {Row["lv"]} */ (lv + 1), folds = tab.helpers.length > 0 || agent;
     // Its main agent works while any sub-agent does, in sight or not; blocked and done still outrank working, and rise only when hidden.
     out.push({ key, kind: "tab", lv: /** @type {Row["lv"]} */ (lv), scope: [at], space, tab, front, hidden: folded.length, state: worst([tab.own, ...folded.map(h => h.status)]) ?? (running ? "working" : null), folds, open: folds && unfolded });
     if (agent && (fresh ? unfolded : held.has(`${key}-h`))) out.push({ key: `${key}-h`, kind: "hour", lv: /** @type {Row["lv"]} */ (lv), scope, space, tab, state: null });

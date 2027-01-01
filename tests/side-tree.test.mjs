@@ -58,6 +58,24 @@ test("idle panes are counted once, not terminals, helpers, busy agents or progra
   assert.equal(at(remote, "s-x").idle.count, 1);
   assert.deepEqual(keys(treeOf(far, look({ open: { "m-box": true }, showIdle: new Set(["x"]) }))), [...keys(remote), "t-x1"]);
 });
+test("an idle agent whose sub-agent still works is not counted idle on its space, and is again when the last one stops", () => {
+  const withHelpers = (helpers, extra = []) => world([
+    space("a", [tab("a1", null, { active: true })], { active: true }),
+    space("b", [tab("b1", null, { active: true }), tab("b2", null, { agent: true, helpers }), ...extra]),
+  ]);
+  const working = treeOf(withHelpers([helper("h1")]), look());
+  assert.equal(at(working, "s-b").idle, undefined, "no idle badge while the sub-agent works");
+  assert.deepEqual([at(working, "t-b2").state, at(working, "h-h1").state], ["working", "working"], "the agent indicator still says working");
+  const nested = treeOf(withHelpers([helper("mid", "idle"), helper("gc", "working", "mid")]), look());
+  assert.equal(at(nested, "s-b").idle, undefined, "a working grandchild under an idle intermediate");
+  assert.equal(at(nested, "t-b2").state, "working");
+  const sibling = treeOf(withHelpers([helper("h1")], [tab("b3", null, { agent: true })]), look());
+  assert.deepEqual(at(sibling, "s-b").idle, { count: 1, keys: ["t-b3"], action: "show" }, "only the working sub-agent's parent is uncounted; another idle tab still is");
+  const stopped = treeOf(withHelpers([helper("h1", "idle")]), look());
+  assert.deepEqual(at(stopped, "s-b").idle, { count: 1, keys: ["t-b2"], action: "show" }, "the last sub-agent stopped: idle again");
+  const restored = at(held(working, withHelpers([helper("h1", "idle")])), "s-b").idle;
+  assert.deepEqual([restored?.count, restored?.keys], [1, ["t-b2"]], "under the pointer too, once it stops");
+});
 test("under the pointer a resting agent waits to appear, stays when it closes, and a fold there answers at once", () => {
   const atRest = agent => world([space("a", [tab("a1", null, { active: true })], { active: true }), space("b", [tab("b1", null, { active: true }), tab("b2", null, { agent })])]);
   const rows = treeOf(atRest(false), look());
