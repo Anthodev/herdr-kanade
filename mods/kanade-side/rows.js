@@ -1,8 +1,8 @@
 // The rows of tree.js as List draws them: words, inks, what each one does. The real names stop here.
 import { div } from "gpui-kit";
-import { home, shared } from "herdr";
+import { home } from "herdr";
 import { hourStrip } from "./gauge.js";
-import { HISTORY_KEY, hourParts } from "./history.js";
+import { hourParts, shownAge } from "./history.js";
 import { MODS } from "./mods.js";
 import { actsOf, canLook, helperMenu, machineMenu, spaceMenu, tabMenu } from "./menus.js";
 import { hidden, names } from "./names.js";
@@ -10,7 +10,7 @@ import { option } from "./options.js";
 import { sayWhere, textOf, whereNow } from "./repo.js";
 import { sizes } from "./sizes.js";
 import { palette } from "./theme.js";
-import { since } from "./time.js";
+import { ago, since } from "./time.js";
 
 /** @typedef {import("./tree.js").Row} Row @typedef {import("./list.js").Item} Item @typedef {import("./column.js").Column} Column */
 
@@ -41,7 +41,7 @@ const line = parts => parts.filter(Boolean).join(", ");
 /** @param {Row} row @param {Column} view @param {Record<string, string>} [icons] the icons assigned for this drawing @returns {Item} */
 export function itemOf(row, view, icons) {
   const { key, lv, gap, state, guides } = row, base = { key, lv, gap, state, front: row.front, ...(guides && { guides }) };
-  if (row.kind === "hour") return hourOf(row);
+  if (row.kind === "hour") return hourOf(row, view.history);
   if (row.gone) icons = undefined; // A held row is no longer part of the current assignment.
   /** @type {import("./row.js").RowSpec} */ const item = row.kind === "space" ? ofSpace(row, view, icons) : row.kind === "machine" ? ofMachine(row, view) : ofTab(row, view);
   if (!row.gone) return { ...item, ...base };
@@ -49,12 +49,12 @@ export function itemOf(row, view, icons) {
   return { ...base, icon: item.icon, name: item.name, ink: "low", detail: row.kind === "more" ? "" : "gone" };
 }
 
-/** @param {Row} row @returns {Item} */
-function hourOf({ key, lv, gap, tab, gone, guides }) {
-  const s = sizes(), left = s.x.name + s.x.level * lv, address = tab?.lead?.address;
+/** @param {Row} row @param {unknown} history @returns {Item} */
+function hourOf({ key, lv, gap, activity, gone, guides }, history) {
+  const s = sizes(), left = s.x.name + s.x.level * lv, address = activity?.address;
   return { key, gap, h: HOUR.h, draw: width => {
     const box = div().relative().w_full().h(HOUR.h).child(div().absolute().left(left).top(HOUR.top)
-      .child(gone || !address ? div() : hourStrip(hourParts(shared(HISTORY_KEY), address), { id: `hour ${key}`, width: Math.max(0, width - left - s.x.end) })));
+      .child(gone || !address ? div() : hourStrip(hourParts(history, address), { id: `hour ${key}`, width: Math.max(0, width - left - s.x.end) })));
     // Its tab's tree line goes straight through, down to the helpers under it.
     for (const at of guides?.through ?? []) box.child(div().id(`hour ${key}/guide/${at}`).absolute().left(s.x.bar + s.x.level * at).top(0).bottom(0).w(1).bg(palette().border));
     return box;
@@ -90,6 +90,18 @@ function peekOf(where) {
   return { icon: "git-branch", text, extra: ref !== text ? ref : "" };
 }
 
+/** A folded alert belongs to the helper, not the pane. For work the
+ * recorder joins consecutive turns of the same pane and its descendants.
+ * @param {Row} row @param {unknown} history */
+function tabAge({ state, datedBy, activity: pane }, history) {
+  if (!state) return "";
+  const now = Date.now();
+  if (state !== "working" || !pane?.address || !pane.status) return since(datedBy ? datedBy.since : pane?.since, now);
+  const age = shownAge({ address: pane.address, status: pane.status, since: pane.since }, state, history, now, datedBy?.since);
+  if (!age && !datedBy?.since && pane.status !== "working") return "";
+  return ago(age);
+}
+
 /** @param {Row} row @param {Column} view @returns {import("./row.js").RowSpec} */
 function ofTab(row, view) {
   const { key, kind, space, tab, helper, open, folds, rest = 0, hidden: under = 0 } = row;
@@ -110,7 +122,7 @@ function ofTab(row, view) {
       menu: reads || acts.length ? () => helperMenu(view, helper.id) : undefined, acts, keys: acts.some(act => act.id === "stop") ? { delete: cx => view.twice(key, "stop", cx) } : undefined };
   }
   // Closed on its last hour alone, a tab still shows the sub-agents to come.
-  const name = tabName(tab), lead = tab.lead, count = under ? some(under, "sub-agent") : "", age = tab.own ? since(lead?.since) : "";
+  const name = tabName(tab), lead = tab.lead, count = under ? some(under, "sub-agent") : "", age = tabAge(row, view.history);
   const where = whereNow(lead?.cwd, space.machine, lead?.branch), context = said(where);
   const canPeek = lead?.status && lead.cwd && !view.rail;
   const tree = canPeek && where?.tree?.trim() ? where : null;

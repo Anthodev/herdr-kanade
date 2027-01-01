@@ -209,3 +209,18 @@ test("right: too short a window has no lower half; it is kept, and comes back wi
   const short = { ...o, roomy: false }; assert.equal(R.lowNow("s", short), null); assert.equal(R.pageNow("s", short), "files"); assert.equal(R.pageNow("s", { ...short, right: R.withPage("s", "notes", short) }), "notes", "it can be shown above"); assert.equal(R.withPage("s", "files", short).low.s, "notes");
 });
 test("icons: Codex too in one ink", () => { const d = I.drawing({ key: "codex", icon: "icons/codex.svg", tint: false }); assert.equal(d.ink, true); assert.match(d.path, /^mods\/kanade-core\/icons\/logos\/codex\.svg$/); });
+
+test("history follows a live grandchild across a finished link, never counting that link alone", async () => {
+  const { helpedAgents, shownAge } = await import("../lib/history.js");
+  const start = 10 * 36e5, agent = { address: "a", status: "idle", since: start - 60_000 }, recorder = new StateRecorder();
+  const b = { address: "b", parent: "a", state: "finished", status: "working" }, c = { address: "c", parent: "b", state: "live", status: "working" };
+  const working = helpedAgents([agent], [c, b]);
+  assert.ok(working.has("a"));
+  const history = recorder.observe(null, [agent], start, working);
+  assert.equal(shownAge(agent, "working", history, start + 60_000), 60_000);
+  const stopped = helpedAgents([agent], [b]);
+  assert.equal(stopped.size, 0);
+  const next = recorder.observe(history, [agent], start + 60_000, stopped);
+  assert.equal(hourParts(next, "a", start + 90_000).at(-2)[0], "working");
+  assert.equal(shownAge(agent, "idle", next, start + 90_000), 30_000);
+});

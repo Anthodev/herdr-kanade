@@ -15,7 +15,7 @@ export const ANY = "spaces";
  * `scope`: the rows it stands under. `hidden`: sub-agents its mark speaks for. `rest`: how many “more”. `gone`: what it was about
  * isn't there any more, and only its place is kept. `guides`: the tree lines of `guided`, by level.
  * @typedef {{ key: string, kind: "space" | "tab" | "hour" | "helper" | "more" | "shell" | "machine", lv: 0 | 1 | 2 | 3, scope: string[], state: import("./bar.js").State | null, gap?: number, front?: boolean, open?: boolean, folds?: boolean, gone?: boolean, guides?: { elbow?: { at: number, last: boolean }, through?: number[] },
- *   space?: import("./model.js").Space, tab?: import("./model.js").Tab, helper?: import("./model.js").Helper, machine?: string, layout?: string, hidden?: number, rest?: number, idle?: Idle }} Row
+ *   space?: import("./model.js").Space, tab?: import("./model.js").Tab, helper?: import("./model.js").Helper, machine?: string, layout?: string, hidden?: number, datedBy?: import("./model.js").Helper, activity?: import("./model.js").Member | null, rest?: number, idle?: Idle }} Row
  */
 /**
  * @typedef {{ rail: boolean, tabs: string, helpers: string, open: Record<string, boolean>, showIdle?: ReadonlySet<string>, held?: ReadonlyMap<string, Row> | null, free?: ReadonlySet<string> }} Look
@@ -24,11 +24,16 @@ export const ANY = "spaces";
 
 /** Those shown by themselves: the ones that wait for the person first, then as they come. In their own order. @param {import("./model.js").Helper[]} live */
 const few = live => { const kept = new Set([...new Set([...live.filter(h => h.status === "blocked"), ...live])].slice(0, MOST)); return live.filter(h => kept.has(h)); };
-/** How far in each stands: one step under the nearest that is shown of those it comes from, three at most. @param {import("./model.js").Helper[]} seen @param {import("./model.js").Helper[]} all @param {number} lv @returns {Map<string, Row["lv"]>} */
+/** How far in each stands: one step under the nearest that is shown of those it comes from, three at most. @param {ReadonlySet<import("./model.js").Helper>} seen @param {import("./model.js").Helper[]} all @param {number} lv @returns {Map<string, Row["lv"]>} */
 function levels(seen, all, lv) {
-  const parent = new Map(all.map(h => [h.id, h.parent]));
-  /** @type {Map<string, Row["lv"]>} */ const at = new Map();
-  for (const h of seen) { let up = h.parent; while (up && !at.has(up)) up = parent.get(up) ?? null; at.set(h.id, /** @type {Row["lv"]} */ (Math.min(3, up ? (at.get(up) ?? lv) + 1 : lv))); }
+  // Parents precede children. Carry the next visible level through
+  // hidden intermediates rather than walking every path back up.
+  /** @type {Map<string, Row["lv"]>} */ const at = new Map(), next = new Map();
+  for (const h of all) {
+    const level = h.parent ? next.get(h.parent) ?? lv : lv;
+    at.set(h.id, /** @type {Row["lv"]} */ (level));
+    next.set(h.id, /** @type {Row["lv"]} */ (Math.min(3, level + Number(seen.has(h)))));
+  }
   return at;
 }
 const busy = (/** @type {import("./model.js").Helper[]} */ list) => list.filter(h => worst([h.status]));
@@ -42,9 +47,15 @@ function tabRows(space, lv, { rail, tabs, helpers, open, showIdle, held = null, 
   for (const tab of space.tabs) {
     const key = `t-${tab.id}`, front = space.active && tab.active, visible = all || tab.all || front || tab.shell;
     // The space badge and the tab indicator share the same activity check.
-    const live = busy(tab.helpers), running = live.some(h => h.status === "working");
+    const live = busy(tab.helpers);
     // Count panes, but visit each tab only once. The lead is already a member; helpers never are.
-    const count = running ? 0 : tab.members.reduce((n, pane) => n + Number(pane.status === "idle"), 0);
+    const active = new Set();
+    let running;
+    for (const h of live) {
+      if (h.status === "working" || h.status === "blocked") active.add(h.owner);
+      if (h.status === "working" && (!running || (h.since ?? Infinity) < (running.since ?? Infinity))) running = h;
+    }
+    const count = tab.members.reduce((n, pane) => n + Number(pane.status === "idle" && !active.has(pane.address)), 0);
     const reset = loose || (count && free.has(`idle:${key}`));
     const shown = reset ? visible || (reveal && count) : held.has(key);
     if (count) {
@@ -58,12 +69,16 @@ function tabRows(space, lv, { rail, tabs, helpers, open, showIdle, held = null, 
     const fresh = loose || !held.has(key) || free.has(key), chosen = open[key] ?? (quiet ? false : undefined), agent = Boolean(tab.lead?.status);
     const seen = !fresh ? tab.helpers.filter(h => held.has(`h-${h.id}`)) : chosen === false ? [] : chosen ? tab.helpers : open[`${key}-all`] ? live : few(live);
     const unfolded = (!fresh && agent && held.has(`${key}-h`)) || (chosen ?? seen.length > 0);
-    const hidden = live.filter(h => !seen.includes(h)), more = fresh ? chosen !== false && hidden.length > 0 : held.has(`${key}-m`), folded = more ? [] : hidden;
+    const showing = new Set(seen), hidden = live.filter(h => !showing.has(h)), more = fresh ? chosen !== false && hidden.length > 0 : held.has(`${key}-m`), folded = more ? [] : hidden;
     const scope = [at, key], deep = /** @type {Row["lv"]} */ (lv + 1), folds = tab.helpers.length > 0 || agent;
     // Its main agent works while any sub-agent does, in sight or not; blocked and done still outrank working, and rise only when hidden.
-    out.push({ key, kind: "tab", lv: /** @type {Row["lv"]} */ (lv), scope: [at], space, tab, front, hidden: folded.length, state: worst([tab.own, ...folded.map(h => h.status)]) ?? (running ? "working" : null), folds, open: folds && unfolded });
-    if (agent && (fresh ? unfolded : held.has(`${key}-h`))) out.push({ key: `${key}-h`, kind: "hour", lv: /** @type {Row["lv"]} */ (lv), scope, space, tab, state: null });
-    const steps = levels(seen, tab.helpers, deep);
+    const state = worst([tab.own, ...folded.map(h => h.status)]) ?? (running ? "working" : null);
+    const datedBy = state === "working" ? running : state && state !== tab.own ? folded.find(h => h.status === state) : undefined;
+    // The duration and hour belong to the same pane, even when it isn't the lead.
+    const activity = state === "working" && datedBy && tab.own !== state ? tab.members.find(m => m.address === datedBy.owner) ?? tab.lead : tab.lead;
+    out.push({ key, kind: "tab", lv: /** @type {Row["lv"]} */ (lv), scope: [at], space, tab, front, hidden: folded.length, state, datedBy, activity, folds, open: folds && unfolded });
+    if (agent && (fresh ? unfolded : held.has(`${key}-h`))) out.push({ key: `${key}-h`, kind: "hour", lv: /** @type {Row["lv"]} */ (lv), scope, space, tab, activity, state: null });
+    const steps = levels(showing, tab.helpers, deep);
     for (const helper of seen) out.push({ key: `h-${helper.id}`, kind: "helper", lv: (fresh ? null : held.get(`h-${helper.id}`)?.lv) ?? steps.get(helper.id) ?? deep, scope, space, tab, helper, state: worst([helper.status]) });
     if (more && hidden.length) out.push({ key: `${key}-m`, kind: "more", lv: deep, scope, space, tab, rest: hidden.length, state: worst(hidden.map(h => h.status)) });
     // A hidden shell where a program runs isn't forgotten; one at rest says nothing.
@@ -118,7 +133,12 @@ export function guided(rows) {
     under[i] = stack.at(-1) ?? -1; stack.push(i);
   }
   /** @type {Map<number, number[]>} */ const children = new Map();
-  rows.forEach((row, i) => { if (LINED.has(row.kind) && under[i] >= 0) children.set(under[i], [...children.get(under[i]) ?? [], i]); });
+  rows.forEach((row, i) => {
+    if (!LINED.has(row.kind) || under[i] < 0) return;
+    const siblings = children.get(under[i]) ?? [];
+    siblings.push(i);
+    children.set(under[i], siblings);
+  });
   const lastOf = (/** @type {number} */ i) => children.get(under[i])?.at(-1) === i;
   return rows.map((row, i) => {
     if (row.kind === "hour") return under[i] >= 0 && children.get(under[i])?.length ? { ...row, guides: { through: [rows[under[i]].lv] } } : row.guides ? { ...row, guides: undefined } : row;

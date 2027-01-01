@@ -2,6 +2,7 @@
 // What Herdr knows, as kanade says it: spaces, their tabs, and in each tab who leads it, its sub-agents, the shell of the
 // quick terminal. Pure: it is given Herdr's lists. Names stay the real ones: names() hides them.
 import { worst } from "./bar.js";
+import { agentStatus, kinOf } from "./kin.js";
 import { telling } from "./title.js";
 
 /**
@@ -12,7 +13,7 @@ export const QUICK = "kanade.quick";
 
 /** @typedef {import("herdr").Program} Program @typedef {"blocked" | "done" | "working" | null} State */
 /** A pane of a tab. @typedef {{ address: string | null, program: Program | null, name: string, cwd: string | null, branch: string | null, status: string | null, since: number | null, focused: boolean }} Member */
-/** A sub-agent. `kid`: it has no terminal of its own, and `address` is null. `parent`: the sub-agent that started it, null for the pane's own. @typedef {{ id: string, parent: string | null, address: string | null, kid: import("./kids.js").Kid | null, name: string, type: string | null, program: Program | null, status: string | null, since: number | null, cwd: string | null }} Helper */
+/** A sub-agent. `kid`: it has no terminal of its own, and `address` is null. `parent`: the sub-agent that started it, null for the pane's own. @typedef {{ id: string, owner: string, parent: string | null, address: string | null, kid: import("./kids.js").Kid | null, name: string, type: string | null, program: Program | null, status: string | null, since: number | null, cwd: string | null }} Helper */
 /** `label`: its name, or what runs in it. `own`: the state of its panes; `all`: with what it holds. `shell`: a program goes on in its hidden quick terminal. @typedef {{ id: string, space: string, label: string, named: boolean, active: boolean, members: Member[], lead: Member | null, own: State, all: State, helpers: Helper[], shell: { address: string, program: Program, since: number | null } | null }} Tab */
 /** @typedef {{ id: string, name: string, named: boolean, machine: string | null, branch: string | null, folder: string, active: boolean, tabs: Tab[] }} Space */
 /** @typedef {{ spaces: Space[], machines: { name: string, layout: string }[] }} World */
@@ -46,37 +47,44 @@ export const leadOf = members => RANK.map(state => members.find(m => m.status ==
 
 /**
  * `agents`, `clock` and `now` are only for times, `machines` for its own list: left out by who shows neither.
- * @param {{ spaces: import("herdr").SpaceInfo[], panes: import("herdr").PaneInfo[], terminals: Record<string, any>[], kids: import("./kids.js").Kid[], shells: Quick["shells"],
+ * @param {{ spaces: import("herdr").SpaceInfo[], panes: import("herdr").PaneInfo[], terminals: Record<string, any>[], kids: import("./kids.js").Kid[], blocked?: Map<string, number>, shells: Quick["shells"],
  *   agents?: { address: string, since: number | null }[], machines?: { name: string | null, layout: string }[], clock?: Clock, now?: number }} o
  * @returns {World}
  */
-export function worldOf({ spaces, panes, terminals, kids, shells, agents = [], machines = [], clock = new Clock(), now = Date.now() }) {
-  const since = new Map(agents.map(a => [a.address, a.since])), live = new Map(terminals.filter(t => t.state === "live").map(t => [t.address, t]));
+export function worldOf({ spaces, panes, terminals, kids, blocked, shells, agents = [], machines = [], clock = new Clock(), now = Date.now() }) {
+  const since = new Map(agents.map(a => [a.address, a.since]));
   /** Where a terminal is, by its pane, or over which tab. @type {Map<string, string>} */ const place = new Map(shells.map(shell => [shell.terminal, shell.tab]));
   /** @type {Map<string, Member[]>} */ const members = new Map();
   /** A kid says the key of its program, this has its icon. @type {Map<string, Program>} */ const programs = new Map();
-  for (const t of live.values()) if (t.program) programs.set(t.program.key, t.program);
   for (const p of panes) {
     if (p.terminal) place.set(p.terminal, p.tab);
     const name = text(p.name) || (p.terminal ? (p.program?.agent && telling(p.title, p.terminal, p.program)) || p.program?.name : text(p.title) || p.mod) || "Terminal";
-    const list = members.get(p.tab) ?? [];
-    list.push({ address: p.terminal, program: p.program ?? null, name, cwd: p.cwd ?? null, branch: p.branch ?? null, status: p.status ?? null, since: (p.terminal && since.get(p.terminal)) || null, focused: p.focused });
+    const list = members.get(p.tab) ?? [], at = p.terminal && p.status !== "blocked" ? blocked?.get(p.terminal) : undefined;
+    list.push({ address: p.terminal, program: p.program ?? null, name, cwd: p.cwd ?? null, branch: p.branch ?? null, status: at !== undefined ? "blocked" : agentStatus(p.status), since: at ?? ((p.terminal && since.get(p.terminal)) || null), focused: p.focused });
     members.set(p.tab, list);
   }
-  const paned = new Set(panes.map(p => p.terminal)), quick = new Set(shells.map(shell => shell.terminal));
-  // Up to the first that has a place: a sub-agent's own are its parent's tab's too.
-  const tabOf = (/** @type {string | null | undefined} */ address) => {
-    for (let n = 0; address && n < 32; n++) { const tab = place.get(address); if (tab) return tab; address = live.get(address)?.parent; }
-    return null;
-  };
+  const paned = new Set(panes.map(p => p.terminal));
+  const { live, owner, parent } = kinOf(terminals, place.keys());
   /** @type {Map<string, Helper[]>} */ const helpers = new Map();
-  const add = (/** @type {string | null} */ tab, /** @type {Helper} */ helper) => { if (tab) helpers.set(tab, [...helpers.get(tab) ?? [], helper]); };
+  const add = (/** @type {Helper} */ helper) => {
+    const tab = place.get(helper.owner);
+    if (!tab) return;
+    const list = helpers.get(tab) ?? [];
+    list.push(helper);
+    helpers.set(tab, list);
+  };
   for (const t of live.values()) {
-    if (!t.parent || paned.has(t.address) || quick.has(t.address)) continue;
-    add(tabOf(t.parent), { id: t.address, parent: t.parent, address: t.address, kid: null, name: text(t.name) || text(t.template) || telling(t.title, t.address, t.program) || t.program?.name || "Sub-agent", type: null, program: t.program ?? null, status: t.status ?? null,
-      since: t.status_ms || clock.since(t.address, String(t.status), now, t.created_ms ?? null), cwd: t.foreground?.cwd ?? t.cwd ?? null });
+    if (t.program) programs.set(t.program.key, t.program);
+    const root = owner.get(t.address);
+    if (!root || root === t.address) continue;
+    const status = agentStatus(t.status);
+    add({ id: t.address, owner: root, parent: parent.get(t.address) ?? null, address: t.address, kid: null, name: text(t.name) || text(t.template) || telling(t.title, t.address, t.program) || t.program?.name || "Sub-agent", type: null, program: t.program ?? null, status,
+      since: t.status_ms || clock.since(t.address, String(status), now, t.created_ms ?? null), cwd: t.foreground?.cwd ?? t.cwd ?? null });
   }
-  for (const kid of kids) add(tabOf(kid.root), { id: kid.id, parent: kid.parent, address: null, kid, name: kid.name, type: kid.type, program: programs.get(kid.program) ?? (live.get(kid.root)?.program?.agent ? live.get(kid.root)?.program : null), status: kid.status, since: kid.since, cwd: null });
+  for (const kid of kids) {
+    const root = owner.get(kid.root);
+    if (root) add({ id: kid.id, owner: root, parent: kid.parent, address: null, kid, name: kid.name, type: kid.type, program: programs.get(kid.program) ?? (live.get(kid.root)?.program?.agent ? live.get(kid.root)?.program : null), status: agentStatus(kid.status), since: kid.since, cwd: null });
+  }
 
   return {
     spaces: spaces.map(space => ({
@@ -99,9 +107,22 @@ export function worldOf({ spaces, panes, terminals, kids, shells, agents = [], m
 export function inTree(list) {
   const ids = new Set(list.map(h => h.id)), all = list.map(h => ({ ...h, parent: h.parent !== h.id && ids.has(h.parent ?? "") ? h.parent : null }));
   /** @type {Map<string | null, Helper[]>} */ const under = new Map();
-  for (const h of all) under.set(h.parent, [...under.get(h.parent) ?? [], h]);
-  /** @type {Helper[]} */ const out = [], add = (/** @type {string | null} */ id) => { for (const h of under.get(id) ?? []) { out.push(h); add(h.id); } };
-  add(null);
+  for (const h of all) {
+    const siblings = under.get(h.parent) ?? [];
+    siblings.push(h);
+    under.set(h.parent, siblings);
+  }
+  /** @type {Helper[]} */ const out = [], stack = [...under.get(null) ?? []].reverse();
+  const seen = new Set();
+  while (stack.length) {
+    const h = /** @type {Helper} */ (stack.pop());
+    if (seen.has(h.id)) continue;
+    seen.add(h.id);
+    out.push(h);
+    const children = under.get(h.id) ?? [];
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  }
   // Two that say they started each other: neither is lost.
-  return out.length === all.length ? out : [...out, ...all.filter(h => !out.includes(h)).map(h => ({ ...h, parent: null }))];
+  for (const h of all) if (!seen.has(h.id)) { out.push({ ...h, parent: null }); seen.add(h.id); }
+  return out;
 }

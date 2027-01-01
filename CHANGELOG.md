@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- fix(agents): preserve active descendants and consistent activity history
 - fix(subagents): secure transcript discovery and targeted stop requests
 - fix(pi): reconcile nested workflows and background agent lifecycles
 - feat(layout): add optional Glass mode to Mocha and Dark

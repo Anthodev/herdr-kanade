@@ -12,13 +12,13 @@
 // Files     main.js; menu.js (both menus), facts.js, links.js, equalize.js; corner.js (the buttons, and in which pane);
 //           context.js (when the gauge is read), context-io.js, locate.js, agent-*.js (one by agent); licenses/ here
 import { View, div } from "gpui-kit";
-import { checking, closeOverlay, focused, home, panes, props, run, window } from "herdr";
+import { checking, closeOverlay, focused, home, panes, props, run, terminals, window } from "herdr";
 import { Arms } from "./arm.js";
-import { stateOf } from "./bar.js";
+import { kidSnapshot } from "./kids.js";
 import { ContextReader, contextGauge, shareText } from "./context.js";
 import { makeIo } from "./context-io.js";
 import { away, cornerButtons, places, roomFor } from "./corner.js";
-import { folderOf, nameOf } from "./facts.js";
+import { folderOf, nameOf, paneState } from "./facts.js";
 import { Floats } from "./float.js";
 import { gauge } from "./gauge.js";
 import { List } from "./list.js";
@@ -110,8 +110,13 @@ class Head {
     const folder = hidden() ? names("path", pane?.cwd, spaceOf(pane)?.name) : folderOf(pane?.cwd, home()), narrow = width - room.right < NARROW, name = names("label", nameOf(pane), pane?.program?.name), menu = (/** @type {Context} */ cx) => this.open(cx, room.left);
     // Beside the buttons: the name whole or long enough, else the icon alone, else nothing under them.
     const free = room.right ? width - room.right - 12 : Infinity, bare = free - s.x.name < Math.min(FEW, textWidth(name, s.text, { heavy: true })), tight = free < s.x.icon + 16;
+    let state;
+    if (pane?.terminal) {
+      const snapshot = kidSnapshot(terminals());
+      if (pane.status !== null || snapshot.blocked.has(pane.terminal)) state = paneState(pane, snapshot.terminals, snapshot.kids, panes());
+    }
     list.set([{
-      key: KEY, h: s.head, icon: tight ? undefined : pane?.program ?? (pane?.mod ? "blocks" : "terminal"), name: bare ? "" : name, head: true, quietDetail: true, ink: front || alone ? "front" : "rest", front, state: pane && pane.status === null ? undefined : stateOf(pane?.status),
+      key: KEY, h: s.head, icon: tight ? undefined : pane?.program ?? (pane?.mod ? "blocks" : "terminal"), name: bare ? "" : name, head: true, quietDetail: true, ink: front || alone ? "front" : "rest", front, state,
       detail: narrow ? "" : folder, title: narrow || bare ? [name, folder].filter(Boolean).join(", ") : undefined, end: room.right ? room.right - s.x.end + 12 : 0,
       say: share === null ? bare ? name : undefined : `${name}, ${shareText(share)} of its context used`, act: menu, unfold: menu, open: false, menu: () => this.menu(),
     }]);

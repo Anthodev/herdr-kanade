@@ -8,7 +8,7 @@ import { readDocument } from "./corner.js";
 import { equalizePlan } from "./equalize.js";
 import { folderOf, helpersOf, nameOf } from "./facts.js";
 import { shortcut } from "./keys.js";
-import { openHelper, readKids } from "./kids.js";
+import { kidSnapshot, openHelper } from "./kids.js";
 import { linksOf } from "./links.js";
 import { hidden, names } from "./names.js";
 import { changesText, filesFolder, places as repos, readChanges, sayWhere, textOf, topOf, whereNow } from "./repo.js";
@@ -74,7 +74,8 @@ function paneRows(m, { pane, tab, zoomed }) {
 export function headRows(m, id, { share, repo, changes }) {
   const pane = panes().find(p => p.pane === id);
   if (!pane) return [];
-  const { cwd, terminal } = pane, helpers = helpersOf(terminal, terminals(), readKids(), new Set(panes().map(p => p.terminal)));
+  const { cwd, terminal } = pane, snapshot = kidSnapshot(terminals());
+  const helpers = helpersOf(terminal, snapshot.terminals, snapshot.kids, new Set(panes().map(p => p.terminal)));
   const rows = /** @type {Items} */ ([
     repo && repoRow(whereOf(pane), changes),
     cwd && { key: "dir", icon: "folder", name: hidden() ? names("path", cwd, spaceOf(pane)?.name) : folderOf(cwd, home()), detail: "Copy", say: "Copy the folder", act: m.go(cx => cx.write_to_clipboard(cwd)) },

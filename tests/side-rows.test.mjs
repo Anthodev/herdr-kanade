@@ -662,3 +662,44 @@ test("a new tab names its space at the host even when inactive, and a gone space
   col.newTab({ ...inactive, id: "gone" }, ["pi"], cx);
   assert.deepEqual(h.runs, []);
 });
+
+test("the tab dates the state it shows, not a resting pane underneath it", () => {
+  const now = Date.now(), s = space("/w/plain"), t = s.tabs[0];
+  Object.assign(t.lead, { status: "idle", since: now - 20 * 60_000 });
+  const detail = (status, helpers, history) => {
+    t.helpers = [{ id: "c", parent: null, owner: "t", status, since: now - 3 * 60_000 }];
+    const row = treeOf({ spaces: [s], machines: [] }, { rail: false, tabs: "current", helpers, open: {} }).find(r => r.kind === "tab");
+    return itemOf(row, { ...view, history }).detail;
+  };
+  assert.equal(detail("working", "everywhere"), "3 min");
+  assert.equal(detail("working", "everywhere", { v: 1, helpers: { t: [[now - 8 * 60_000, "working"]] } }), "8 min");
+  assert.match(detail("blocked", "folded"), /^\+1\s+3 min$/);
+});
+
+test("a helper's earlier start never dates the tab before its agent was unblocked", ctx => {
+  const now = 10 * 36e5, ago = minutes => now - minutes * 60_000, s = space("/w/plain"), t = s.tabs[0];
+  ctx.mock.method(Date, "now", () => now);
+  Object.assign(t.lead, { status: "idle", since: ago(2) });
+  t.members = [t.lead];
+  t.helpers = [{ id: "c", parent: null, owner: "t", status: "working", since: ago(10) }];
+  const history = { v: 1, agents: { t: [[ago(5), "blocked"], [ago(2), "idle"]] }, helpers: { t: [[ago(10), "working"]] } };
+  const rows = treeOf({ spaces: [s], machines: [] }, { rail: false, tabs: "current", helpers: "everywhere", open: {} });
+  const detail = () => itemOf(rows.find(r => r.kind === "tab"), { ...view, history }).detail;
+  assert.equal(detail(), "2 min");
+  history.agents.t[1][0] = now;
+  assert.equal(detail(), "now");
+});
+
+test("the hour and duration follow the working helper's pane, not the first idle pane", ctx => {
+  const now = 10 * 36e5, s = space("/w/plain"), t = s.tabs[0];
+  ctx.mock.method(Date, "now", () => now);
+  Object.assign(t.lead, { address: "q", status: "idle" });
+  t.members = [t.lead, { address: "a", status: "idle" }];
+  t.helpers = [{ id: "c", parent: null, owner: "a", status: "working", since: now - 60_000 }];
+  const history = { v: 1, agents: { q: [[now - 36e5, "idle"]], a: [[now - 36e5, "idle"]] }, helpers: { a: [[now - 8 * 60_000, "working"]] } };
+  const rows = treeOf({ spaces: [s], machines: [] }, { rail: false, tabs: "current", helpers: "everywhere", open: {} });
+  const shown = kind => itemOf(rows.find(r => r.kind === kind), { ...view, history });
+  assert.equal(shown("tab").detail, "8 min");
+  const strip = byId(shown("hour").draw(300), "hour t-t-h");
+  assert.deepEqual(strip.kids.map(part => part.set.h), [2, 5], "idle then working");
+});

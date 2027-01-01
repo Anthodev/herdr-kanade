@@ -42,6 +42,18 @@ const markerOf = el => byId(el, "pane-front");
 const groundOf = el => el.set.bg;
 const hitOf = el => [...tree(el)].find(e => e.set.id?.endsWith("/pane/hit"));
 
+test("the head announces folded Pi attention until the native terminal changes process", t => {
+  const members = [pane("p1", { status: "working" })];
+  const worker = { address: "t2", parent: "t-p1", state: "live", status: "working", foreground: { pid: 43 } };
+  host.terminals = [{ address: "t-p1", state: "live" }, worker];
+  host.shared["kanade.kids"] = { v: 1, kids: [], blocked: [{ address: "t2", root: "t-p1", pid: 43, since: 500 }] };
+  t.after(() => { host.terminals = []; delete host.shared["kanade.kids"]; });
+  const label = () => hitOf(head(members, "p1")).set.accessibility_label;
+  assert.match(label(), /needs you/);
+  worker.foreground.pid = 44;
+  assert.match(label(), /working/);
+});
+
 test("among splits, only the focused head is tinted and ruled", () => {
   const members = [pane("p1", { focused: true }), pane("p2"), pane("p3")];
   const front = head(members, "p1"), rest = head(members, "p2");

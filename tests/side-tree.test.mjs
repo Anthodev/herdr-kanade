@@ -6,7 +6,7 @@ const { ANY, agentOrder, spaced, steady, treeOf } = await import("../mods/kanade
 const { worst } = await import("../lib/bar.js");
 
 const helper = (id, status = "working", parent = null) => ({ id, parent, address: id, kid: null, name: id, type: null, program: null, status, since: null, cwd: null });
-const tab = (id, own = null, { helpers = [], active = false, shell = null, agent = own !== null } = {}) => ({ id, space: "", label: id, named: true, active, members: [{ address: `t-${id}`, status: own ?? (agent ? "idle" : null) }], lead: { status: own ?? (agent ? "idle" : null) }, own, all: worst([own, ...helpers.map(h => h.status)]), helpers, shell });
+const tab = (id, own = null, { helpers = [], active = false, shell = null, agent = own !== null } = {}) => ({ id, space: "", label: id, named: true, active, members: [{ address: `t-${id}`, status: own ?? (agent ? "idle" : null) }], lead: { status: own ?? (agent ? "idle" : null) }, own, all: worst([own, ...helpers.map(h => h.status)]), helpers: helpers.map(h => ({ ...h, owner: `t-${id}` })), shell });
 const space = (id, tabs, more = {}) => ({ id, name: id, named: true, machine: null, branch: null, folder: "", active: false, tabs, ...more });
 const look = (more = {}) => ({ rail: false, tabs: "current", helpers: "everywhere", open: {}, ...more });
 const keys = rows => rows.map(row => row.key), at = (rows, key) => rows.find(row => row.key === key);
@@ -289,4 +289,13 @@ test("a storm of changes under the pointer never moves a row", () => {
     const first = spaced(treeOf(random(), look()), false); let rows = first;
     for (let i = 0; i < 12; i++) { rows = held(rows, random()); assert.deepEqual(keys(rows), keys(first)); assert.equal(new Set(keys(rows)).size, rows.length); }
   }
+});
+
+test("an idle agent with a blocked descendant isn't idle; an unrelated split still is", async () => {
+  const { worldOf } = await import("../mods/kanade-side/model.js");
+  const w = worldOf({ spaces: [space("a", [tab("a1")])], panes: ["p", "q"].map(terminal => ({ terminal, tab: "a1", status: "idle" })),
+    terminals: [{ address: "b", parent: "p", state: "finished" }, { address: "c", parent: "b", state: "live", status: "blocked" }], kids: [], shells: [] });
+  assert.equal(at(treeOf(w, look()), "s-a").idle.count, 1);
+  w.spaces[0].tabs[0].members.pop();
+  assert.equal(at(treeOf(w, look()), "s-a").idle, undefined);
 });

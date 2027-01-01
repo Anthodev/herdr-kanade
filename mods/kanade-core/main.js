@@ -21,7 +21,7 @@ import { Follow, SIDE, activeOf, lowerOf, readSide } from "./follow.js";
 import { FONTS, fontFields } from "./fonts.js";
 import { HISTORY_KEY, LOOK_EVERY, StateRecorder, helpedAgents } from "./history.js";
 import { settleLayout, settleThemes } from "./install.js";
-import { liveKids } from "./kids.js";
+import { kidSnapshot } from "./kids.js";
 import { FOUND, KEY as MODS_KEY, MODS, isOn, modsOn, setMods, withMod } from "./mods.js";
 import { option, setOption, themeVariant } from "./options.js";
 import { lowNow, pageNow, rightNow, setRight, withLow, withPage } from "./right.js";
@@ -47,6 +47,18 @@ function glassSplit(tree) {
   if (!tab) return false;
   const members = panes().filter(p => p.tab === tab);
   return members.length > 1 && !members.some(p => p.zoomed);
+}
+
+// Capture what this paint actually saw. A sub-agent can start and stop
+// without changing agents(), even before the first timer callback runs.
+function activity() {
+  const { terminals: all, kids, blocked } = kidSnapshot(terminals() ?? []);
+  const list = agents().map(({ address, status, since }) => {
+    const at = blocked.get(address);
+    return at !== undefined && status !== "blocked" ? { address, status: "blocked", since: at } : { address, status, since };
+  });
+  const helpers = kids.map(kid => ({ address: kid.id, parent: kid.parent, state: "live", status: kid.status }));
+  return { list, at: Date.now(), helped: helpedAgents(list, [...all, ...helpers], panes()) };
 }
 
 class Keeper {
@@ -78,11 +90,12 @@ class Keeper {
   render(cx) {
     if (!checking()) {
       const tree = layout();
-      const seen = JSON.stringify([tree, spaceNow(), glassSplit(tree), rightNow(), shared(SIDE), option("fold_to")]), chosen = this.choices(), shape = JSON.stringify([agents().map(a => [a.address, a.status, a.since]), shared("kanade.kids")]);
+      const seen = JSON.stringify([tree, spaceNow(), glassSplit(tree), rightNow(), shared(SIDE), option("fold_to")]), chosen = this.choices();
+      const snapshot = activity(), shape = JSON.stringify(snapshot.list.map(a => [a.address, a.status, a.since, snapshot.helped.has(a.address)]));
       const looks = seen !== this.seen, settles = chosen !== this.chosen, records = shape !== this.shape;
       this.seen = seen; this.chosen = chosen; this.shape = shape;
       // A task begun here would still run inside the drawing.
-      if (looks || settles || records) cx.timer.after(0, cx => { if (looks) this.look(cx); if (settles) this.settle(cx); if (records) this.record(); });
+      if (looks || settles || records) cx.timer.after(0, cx => { if (looks) this.look(cx); if (settles) this.settle(cx); if (records) this.record(snapshot); });
     }
     return div().id("core").size_full();
   }
@@ -232,9 +245,8 @@ class Keeper {
   }
 
   /** The states of the agents, for the strip of the last hour. */
-  record() {
-    const list = agents(), kids = liveKids(list.map(a => a.address)).map(kid => ({ address: kid.id, parent: kid.parent, state: "live", status: kid.status }));
-    const next = this.recorder.observe(shared(HISTORY_KEY), list, Date.now(), helpedAgents(list, [...(terminals() ?? []), ...kids]));
+  record({ list, helped, at } = activity()) {
+    const next = this.recorder.observe(shared(HISTORY_KEY), list, at, helped);
     if (next) setShared(HISTORY_KEY, next);
   }
 }

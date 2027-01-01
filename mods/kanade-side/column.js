@@ -9,9 +9,10 @@ import { listen, commands } from "./bus.js";
 import { Fields } from "./fields.js";
 import { Floats, tool } from "./float.js";
 import { footRows, footState } from "./foot.js";
+import { HISTORY_KEY } from "./history.js";
 import { IconPicker } from "./icon-picker.js";
 import { spaceIcon } from "./icon.js";
-import { liveKids, openHelper, stopKid } from "./kids.js";
+import { kidSnapshot, openHelper, stopKid } from "./kids.js";
 import { List, isBlock } from "./list.js";
 import { newMenu } from "./menus.js";
 import { Clock, QUICK, inOrder, movedTo, settleIcons, shellsOf, worldOf } from "./model.js";
@@ -59,6 +60,7 @@ export class Column {
     /** Rows that may go. @type {Set<string>} */ this.dropped = new Set();
     /** @type {Wait[]} */ this.waits = [];
     /** @type {Item[]} */ this.low = [];
+    /** @type {unknown} */ this.history = null;
     this.sign = ""; this.lowSign = "";
     /** The row being written. @type {string | null} */ this.editing = null; this.byMouse = false;
     /** An order asked for, before Herdr has it. @type {{ kind: "space" | "tab", group: string, ids: string[], until: number } | null} */ this.order = null;
@@ -79,8 +81,8 @@ export class Column {
   /* ---------- what is there ---------- */
 
   read() {
-    const live = terminals() ?? [], now = Date.now(), { order } = this;
-    const world = worldOf({ spaces: spaces(), panes: panes(), agents: agents(), terminals: live, kids: liveKids(live.filter(t => t.state === "live").map(t => t.address)), shells: shellsOf(shared(QUICK)), machines: machines() ?? [], clock: this.clock, now });
+    const now = Date.now(), { order } = this;
+    const world = worldOf({ spaces: spaces(), panes: panes(), agents: agents(), ...kidSnapshot(terminals() ?? []), shells: shellsOf(shared(QUICK)), machines: machines() ?? [], clock: this.clock, now });
     if (!order) return this.world = world;
     const list = order.kind === "space" ? world.spaces : world.spaces.find(space => space.id === order.group)?.tabs ?? [], among = list.map(x => x.id).filter(id => order.ids.includes(id));
     if (among.join() === order.ids.filter(id => among.includes(id)).join() && order.until < Infinity || now > order.until) this.order = null;
@@ -104,6 +106,7 @@ export class Column {
     const { nav, go, list, foot, floats } = this, s = sizes(), rail = this.rail = nav.width < NARROW, world = this.read(), width = nav.width;
     const assigned = this.settle(world, cx);
     this.rows = this.arrange(world);
+    this.history = shared(HISTORY_KEY);
     const items = this.rows.map(row => itemOf(row, this, assigned)), at = nav.at(list, items);
     const quiet = rail || list.hand?.on;
     this.ring = !quiet && !this.editing && at?.ring ? at.key : null;

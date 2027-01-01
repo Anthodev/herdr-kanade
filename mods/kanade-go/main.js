@@ -19,7 +19,7 @@ import { Floats, plateOf } from "./float.js";
 import { fileIcon, icon, spaceIcon } from "./icon.js";
 import { editFile, lookFile } from "./inspect.js";
 import { keyText } from "./keys.js";
-import { liveKids, openHelper } from "./kids.js";
+import { kidSnapshot, openHelper } from "./kids.js";
 import { LINE, blend, hitsOf, lowerOf, parse, rank, steady } from "./match.js";
 import { afterLayout, fade, onSize, slide } from "./motion.js";
 import { hidden, names } from "./names.js";
@@ -107,9 +107,9 @@ class GoTo {
 
   /** @returns {Entry[]} */
   entries() {
-    const all = spaces(), views = panes(), live = terminals() ?? [], kept = /** @type {any} */ (shared("kanade.spaceIcons")), order = all.map(space => space.id);
+    const all = spaces(), views = panes(), kept = /** @type {any} */ (shared("kanade.spaceIcons")), order = all.map(space => space.id);
     if (this.past.length && this.pastKey !== sessionSource(all, views).key) this.past = [];
-    const { spaces: world } = worldOf({ spaces: all, panes: views, terminals: live, kids: liveKids(live.filter(t => t.state === "live").map(t => t.address)), shells: shellsOf(shared(QUICK)) });
+    const { spaces: world } = worldOf({ spaces: all, panes: views, ...kidSnapshot(terminals() ?? []), shells: shellsOf(shared(QUICK)) });
     return [...places(world, {
       iconOf: id => spaceIcon(id, kept, order), peek: hidden() ? null : lastLines, tab: id => { run("tab.select", { id }); }, space: id => { run("space.select", { id }); },
       helper: openHelper,

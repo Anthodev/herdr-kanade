@@ -24,12 +24,15 @@ export function places(world, { iconOf, tab: go, space: show, helper: look, peek
   /** @type {Entry[]} */ const tabs = [], helpers = [];
   for (const space of world) for (const tab of space.tabs) {
     const { id, lead } = tab, address = lead?.address, label = names("label", tab.label, lead?.program?.name), plain = !tab.named && lead?.program?.shell;
-    // Where one is already isn't somewhere to go.
-    if (!(space.active && tab.active)) tabs.push(entry({ key: `t-${id}`, kind: space.active ? "own" : plain ? "shell" : "tab", icon: lead?.program ?? "puzzle", name: label, detail: names("space", space.name), state: tab.own, act: () => go(id), peek: address && peek ? () => peek(address) : null }));
+    // Mirror an unfolded tab: work rises but a request for input is answered on the helper itself.
+    let state = tab.own;
     for (const helper of tab.helpers) {
       const { address } = helper;
+      if (!state && helper.status === "working") state = "working";
       helpers.push(entry({ key: `h-${helper.id}`, kind: "helper", icon: helper.program ?? "bot", name: names("label", helper.name, helper.program?.name), detail: `in ${label}`, state: worst([helper.status]), act: () => address || helper.kid?.can.includes("read") ? look(helper) : go(id), peek: address && peek ? () => peek(address) : null }));
     }
+    // Where one is already isn't somewhere to go.
+    if (!(space.active && tab.active)) tabs.push(entry({ key: `t-${id}`, kind: space.active ? "own" : plain ? "shell" : "tab", icon: lead?.program ?? "puzzle", name: label, detail: names("space", space.name), state, act: () => go(id), peek: address && peek ? () => peek(address) : null }));
   }
   return [...tabs, ...helpers, ...world.map(space => entry({ key: `s-${space.id}`, kind: "space", icon: iconOf(space.id), name: names("space", space.name), detail: space.machine ? `space, ${names("machine", space.machine)}` : "space", act: () => show(space.id) }))];
 }

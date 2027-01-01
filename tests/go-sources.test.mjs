@@ -182,3 +182,17 @@ test("Go to hides stale sessions and cannot pick them between draws", async t =>
   assert.ok(!go.rows.some(e => e.kind === "session"));
   assert.equal(host.sessionLists.length, 1, "no read during render");
 });
+
+test("Go to offers the live grandchild itself and not its finished parent", () => {
+  const terminals = [{ address: "b", parent: "t3", state: "finished" }, { address: "c", parent: "b", state: "live", status: "needs_attention" }];
+  const opened = [], rows = places(worldOf({ ...lists, terminals }).spaces, { ...open, helper: h => opened.push(h.address) });
+  assert.ok(!rows.some(e => e.key === "h-b"));
+  const child = first(rows).find(e => e.key === "h-c");
+  assert.equal(child.state, "blocked");
+  child.act();
+  assert.deepEqual(opened, ["c"]);
+  const panes = lists.panes.map(p => p.terminal === "t3" ? { ...p, status: "idle" } : p);
+  terminals[1].status = "working";
+  const active = places(worldOf({ ...lists, terminals, panes }).spaces, open);
+  assert.equal(first(active).find(e => e.key === "t-a3").state, "working");
+});

@@ -116,18 +116,22 @@ function lookHelpers(old, working, now, watched) {
 
 /**
  * The agents with a sub-agent at work, at any depth: with the kids of kids.js too: give them as `{ address: id, parent, state: "live", status }`.
- * @param {readonly { address: string, status: string }[]} agents
+ * @param {readonly { address: string }[]} agents agents in their own panes
  * @param {readonly any[]} kids terminals and process rows: `address`, `parent`, `state`, `status`
+ * @param {readonly { terminal: string | null }[]} [panes] including panes without an agent
  * @returns {Set<string>}
  */
-export function helpedAgents(agents, kids) {
-  const listed = new Map(agents.map(a => [a.address, a.status]));
-  const live = new Map(kids.filter(k => k.parent && k.state === "live").map(k => [k.address, k]));
+export function helpedAgents(agents, kids, panes = []) {
+  // A kept terminal still names its old parent, but owns its branch now.
+  const roots = new Set(agents.map(a => a.address));
+  for (const pane of panes) if (pane.terminal) roots.add(pane.terminal);
+  const links = new Map();
+  for (const kid of kids) if (kid.parent && !roots.has(kid.address)) links.set(kid.address, kid.parent);
   /** @type {Set<string>} */ const helped = new Set();
-  for (const kid of live.values()) {
-    if ((listed.get(kid.address) ?? kid.status) !== "working") continue;
+  for (const kid of kids) {
+    if (kid.state !== "live" || kid.status !== "working") continue;
     // Up to the top; an address already there has had its own parents added.
-    for (let up = kid.parent; up && !helped.has(up); up = live.get(up)?.parent) helped.add(up);
+    for (let up = links.get(kid.address); up && !helped.has(up); up = links.get(up)) helped.add(up);
   }
   return helped;
 }
@@ -325,8 +329,9 @@ export function stateAge(agent, now) {
  * How long an agent has been in the state its row shows, in ms: at work since it or a sub-agent took
  * over from the other, at rest since the last of them stopped. null when nothing says.
  * @param {Agent} agent @param {string | null} shown its row's state @param {unknown} history `shared(HISTORY_KEY)` @param {number} now
+ * @param {number | null} [helperSince] start of the working descendant, possibly before the recorder's first look
  */
-export function shownAge(agent, shown, history, now) {
+export function shownAge(agent, shown, history, now, helperSince) {
   const age = stateAge(agent, now), { address } = agent;
   if (shown === "blocked") return age;
   const runs = marksOf(history, address, "helpers"), earlier = workedOf(history, address);
@@ -336,12 +341,13 @@ export function shownAge(agent, shown, history, now) {
     return last[1] === null ? Math.max(0, Math.min(age, now - last[0])) : 0;
   }
   const working = agent.status === "working";
-  if (working && runs.length + earlier.length === 0) return age;
+  if (working && !helperSince && runs.length + earlier.length === 0) return age;
   const own = marksOf(history, address);
   // Its turn as Herdr has it now: the history can be one look behind.
   /** @type {Span[]} */ const turn = working ? [[now - (age ?? 0), now, false]] : [];
   const start = stretchStart([...turn, ...spansOf(own, false, now), ...spansOf(runs, true, now), ...earlier], now);
-  return Math.max(0, now - Math.max(start, unblockedAt(own, now - (working ? age ?? 0 : 0))));
+  const from = helperSince ? Math.min(start, helperSince) : start;
+  return Math.max(0, now - Math.max(from, unblockedAt(own, now - (working ? age ?? 0 : 0))));
 }
 
 /**

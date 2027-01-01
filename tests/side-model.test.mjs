@@ -93,3 +93,54 @@ test("an order asked for moves only its own", () => {
   assert.deepEqual(inOrder([{ id: "a" }, { id: "x" }, { id: "b" }], ["b", "a"]).map(s => s.id), ["b", "x", "a"]); assert.deepEqual(inOrder([{ id: "a" }], ["gone", "a"]).map(s => s.id), ["a"]);
   assert.deepEqual(movedTo(["a", "b", "c"], "a", "c", true), ["b", "c", "a"]); assert.deepEqual(movedTo(["a", "b", "c"], "c", "a", false), ["c", "a", "b"]); assert.deepEqual(movedTo(["a", "b"], "a", "z", true), ["a", "b"]);
 });
+
+test("live descendants keep the nearest surviving helper and pane across finished links, in any order", async () => {
+  const { helpersOf, paneState } = await import("../mods/kanade-pane/facts.js");
+  for (const status of ["error", "needs_attention", "blocked"]) {
+    const terminals = [term("c", { parent: "b", status }), term("b", { parent: "a", state: "exited" }),
+      term("a", { parent: "t1", status: "idle" }), term("d", { parent: "e", status: "working" }), term("e", { parent: "t1", state: "finished" })];
+    const [tab] = world({ terminals }).spaces[0].tabs;
+    assert.deepEqual(tab.helpers.map(h => [h.id, h.parent, h.status]), [["a", null, "idle"], ["c", "a", "blocked"], ["d", null, "working"]]);
+    assert.equal(tab.all, "blocked");
+    assert.deepEqual(helpersOf("t1", terminals, [], new Set(["t1"])).map(h => h.id), ["a", "d"]);
+    const root = pane("t1", "a1", { status: "idle" });
+    assert.equal(paneState(root, terminals, [], [root]), "blocked");
+    assert.equal(paneState(root, terminals, [], [root, pane("a", "a2")]), "working", "a detached pane owns its branch");
+  }
+});
+
+test("Pi attention overrides one native row and its time in the tab, pane head and menu", async () => {
+  const { kidSnapshot } = await import("../lib/kids.js");
+  const { helpersOf, paneState } = await import("../mods/kanade-pane/facts.js");
+  const root = pane("t1", "a1", { status: "idle" }), kept = pane("t2", "a2", { status: "working" });
+  const worker = term("t2", { parent: "t1", status: "working", foreground: { pid: 43 }, status_ms: 10 });
+  const terminals = [term("t1"), worker];
+  const raw = { v: 1, kids: [], blocked: [{ address: "t2", root: "t1", pid: 43, created: 100, since: 500 }] };
+  const snapshot = kidSnapshot(terminals, raw);
+  const [first] = world({ panes: [root], ...snapshot }).spaces[0].tabs;
+  const details = list => list.map(h => [h.id, h.status, h.since, h.kid]);
+  assert.deepEqual(details(first.helpers), [["t2", "blocked", 500, null]]);
+  assert.equal(first.all, "blocked");
+  assert.deepEqual(details(helpersOf("t1", snapshot.terminals, snapshot.kids, new Set(["t1"]))), details(first.helpers));
+  assert.equal(paneState(root, snapshot.terminals, snapshot.kids, [root]), "blocked");
+  const [a, b] = world({ spaces: [space("a", [tab("a1"), tab("a2")])], panes: [root, kept], ...snapshot }).spaces[0].tabs;
+  assert.deepEqual([a.helpers.length, a.all, b.helpers.length, b.own, b.lead.since], [0, null, 0, "blocked", 500]);
+  assert.equal(paneState(kept, snapshot.terminals, snapshot.kids, [root, kept]), "blocked");
+  assert.equal(worker.status, "working", "the native snapshot is immutable");
+  for (const list of [[worker], [term("t1"), { ...worker, foreground: { pid: 99 } }], [term("t1"), { ...worker, created_ms: 900 }]]) {
+    assert.equal(kidSnapshot(list, raw).blocked.size, 0, "no stale or reused terminal");
+  }
+});
+
+test("a deep tree reads each terminal link once and ignores disconnected cycles", () => {
+  let reads = 0;
+  const chain = Array.from({ length: 12000 }, (_, i) => {
+    const node = term("c" + i, { status: "working" });
+    Object.defineProperty(node, "parent", { get() { ++reads; return i ? "c" + (i - 1) : "t1"; } });
+    return node;
+  });
+  const [tab] = world({ terminals: [...chain.reverse(), term("x", { parent: "y" }), term("y", { parent: "x" })] }).spaces[0].tabs;
+  assert.equal(tab.helpers.length, chain.length);
+  assert.equal(tab.helpers.at(-1).id, "c11999");
+  assert.ok(reads <= chain.length, String(reads));
+});
