@@ -4,20 +4,21 @@
 //           it (340 x 72), stacks it with the others and closes it in time
 // Commands  none
 // Writes    nothing
-// Reads     option hide_names, and the names to hide: spaces(), panes(), terminals(), machines(); kanade.mods (kanade-quick on?)
+// Reads     option hide_names, and the names to hide: spaces(), panes(), terminals(), agents(), machines(); kanade.mods (kanade-quick on?), kanade.kids
 // Files     main.js, words.js (what it says, where a press leads); licenses/ here
 // Not here  the sound; a sub-agent's finish is closed unseen, its "needs you" is not
 import { View, div } from "gpui-kit";
-import { closeOverlay, home, machines, panes, props, run, spaces, terminals } from "herdr";
+import * as herdr from "herdr";
 import { bar } from "./bar.js";
 import { tool } from "./float.js";
 import { drawing, icon } from "./icon.js";
+import { kidSnapshot } from "./kids.js";
 import { isOn } from "./mods.js";
 import { hidden } from "./names.js";
 import { sizes } from "./sizes.js";
 import { ruler, textWidth } from "./text.js";
 import { palette } from "./theme.js";
-import { tell } from "./words.js";
+import { leads, tell } from "./words.js";
 
 /** What Herdr gives, and inside it: the button that closes, the lines of a body. */
 const WIDTH = 340, HEIGHT = 72, SHUT = 24, LINES = 2, LINE = 18;
@@ -36,8 +37,12 @@ function fit(text, width, size) {
 
 export default class Toast extends View {
   render() {
-    const p = palette(), s = sizes(), note = props() ?? {}, { overlay } = note, close = () => { closeOverlay(overlay); };
-    const told = tell(note, { spaces: spaces(), panes: panes(), terminals: terminals(), machines: machines(), home: home(), quick: isOn("quick") }, hidden());
+    const p = palette(), s = sizes(), note = herdr.props() ?? {}, { overlay } = note, close = () => { herdr.closeOverlay(overlay); };
+    const world = () => ({
+      spaces: herdr.spaces(), panes: herdr.panes(), terminals: herdr.terminals(), machines: herdr.machines(), home: herdr.home(), quick: isOn("quick"), kidSnapshot,
+      get agents() { return herdr.agents(); },
+    });
+    const told = tell(note, world(), hidden());
     if (!told) { close(); return div(); }
     const { title, body, event, workspace, state, word } = told;
     // A known source — an agent, a terminal, a tool in one — is told in more lines than its event (below). Anything else keeps the title and body it came with.
@@ -51,7 +56,13 @@ export default class Toast extends View {
     const picture = icon(glyph, { ink: state === "blocked" ? p.foreground : p.muted, size: sourced ? 20 : undefined });
     const does = () => div().flex_none().text_size(s.small).line_height(`${LINE}px`).text_color(p.muted).child(word);
     const el = div().id("toast").relative().size_full().overflow_hidden().bg(p.popover).role(state === "blocked" || state === "late" ? "alert" : "status").accessibility_label(told.say)
-      .hover(h => h.bg(p.popover_hover)).on_click((_e, cx) => { if (told.copy) cx.write_to_clipboard(told.copy); if (told.run) run(told.run.name, told.run.args); close(); });
+      .hover(h => h.bg(p.popover_hover)).on_click((_e, cx) => {
+        if (told.copy) cx.write_to_clipboard(told.copy);
+        // Recheck the original agent, not just the terminal a peek would open.
+        const act = told.run ? leads(note.action, world()) : null;
+        if (act) herdr.run(act.name, act.args);
+        close();
+      });
     let words;
     if (sourced) {
       // A distinct logo replaces the sender line. Keep its name in the tooltip and accessible label.

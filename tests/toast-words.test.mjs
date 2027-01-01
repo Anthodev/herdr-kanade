@@ -49,6 +49,7 @@ test("Pi finished between two sub-agents is said nowhere; the true finish after 
   const piWorld = (/** @type {Record<string, any>} */ records, /** @type {Record<string, any>} */ extra = {}) => ({ ...world, terminals: world.terminals.map(t => t.address === "t1" ? { ...t, report: { app: "pi", state: "idle" }, records, ...extra } : t) });
   const between = piWorld({ "subagents/run1": rec("done"), "subagents/run2": rec("working") });
   assert.equal(say(agent("t1", "Pi finished"), false, between), null, "sequential tasks: the first is done and stays in the records, the second still works, so Pi's rest between them is not a finish");
+  assert.equal(say(agent("t1", "Pi finished"), false, piWorld({ "subagents/run1": rec("needs_attention") })), null);
   const waiting = piWorld({ "subagents/run1": rec("done"), "subagents/run2": rec("blocked") });
   assert.equal(say(agent("t1", "Pi finished"), false, waiting), null, "a blocked record holds the finish back too");
   const end = piWorld({ "subagents/run1": rec("done"), "subagents/run2": rec("done") });
@@ -62,6 +63,36 @@ test("Pi finished between two sub-agents is said nowhere; the true finish after 
   const other = piWorld({ "subagents/run2": rec("working") }, { program: { key: "claude", name: "Claude", agent: true }, report: { app: "claude-code", state: "idle" } });
   assert.equal(say(agent("t1", "Claude finished"), false, other).state, "done", "not concerned: another agent's finish is not Pi's, records or not");
   assert.equal(say(agent("t1", "Pi finished"), false, piWorld({ "x/run": { app: "other", state: "working" } })).state, "done", "a working record of another app is not a pi-subagents");
+});
+test("Pi waits for its own live descendants through a finished terminal, not for stale or unrelated activity", () => {
+  const end = agent("t1", "Pi finished");
+  const child = { address: "C", parent: "B", state: "live", status: "working" };
+  const w = { ...world, terminals: [child, { address: "B", parent: "t1", state: "finished", status: "working" }, world.terminals[0],
+    { address: "other", state: "live", status: "blocked" }, { address: "loop", parent: "loop", state: "live", status: "working" }] };
+  for (const status of ["working", "blocked", "needs_attention"]) {
+    child.status = status;
+    assert.equal(say(end, false, w), null, status);
+    assert.equal(say(agent("t1"), false, w).event, "Input required");
+    const error = say({ ...end, level: "error" }, false, w);
+    assert.deepEqual([error.state, error.event], ["late", "Task failed"]);
+  }
+  child.status = "done";
+  assert.equal(say(end, false, w).event, "Task completed", "the very next finish is shown");
+  child.status = "working"; child.state = "finished";
+  assert.equal(say(end, false, w).event, "Task completed");
+});
+
+test("only a live Pi finish looks up kids, once for the whole branch", () => {
+  let reads = 0;
+  const w = { ...world, kidSnapshot(terminals) { reads++; return { terminals, kids: [{ root: "t2", status: "idle" }], blocked: new Map() }; } };
+  const end = agent("t1", "Pi finished");
+  assert.equal(say(agent("t1"), false, w).event, "Input required");
+  assert.equal(say({ ...end, level: "error" }, false, w).event, "Task failed");
+  assert.equal(say(agent("t3", "Pi finished"), false, w).event, "Task completed");
+  assert.equal(say(agent("t2", "Pi finished"), false, w), null);
+  assert.equal(reads, 0);
+  assert.equal(say(end, false, w).event, "Task completed");
+  assert.equal(reads, 1);
 });
 test("the word of an action is said once", () => {
   const undo = say({ title: "Note deleted", body: "Undo", action: { name: "kanade-core.undo" } }); assert.deepEqual([undo.word, undo.body, undo.icon, undo.run], ["Undo", "", "rotate-ccw", { name: "kanade-core.undo", args: {} }]);
@@ -134,4 +165,69 @@ test("a login: the real command is copied, a made-up one is shown", () => {
   const note = { title: "kiln", body: "kiln needs login; run hc machine login kiln", level: "warning" }, told = say(note, true);
   assert.equal(told.copy, "hc machine login kiln"); assert.equal(told.word, "Copy"); assert.doesNotMatch(told.title + told.body + told.say, /kiln/); assert.equal(say(note).body, "hc machine login kiln");
   assert.equal(say({ title: "x", body: "a needs login; run hc machine login b" }).copy, null);
+});
+test("an error is never filtered, and never said as a success", () => {
+  const errSub = say({ title: "Pi finished", body: "secret-api / Deploy it", level: "error", action: { name: "agent.focus", args: { terminal: "t2" } } });
+  assert.ok(errSub, "a sub-agent's error finish is said, not closed unseen");
+  assert.deepEqual([errSub.state, errSub.event], ["late", "Task failed"], "an error finish is late and failed, never done and completed");
+  assert.match(errSub.say, /^Error, /, "the accessible text says Error");
+  const rec = (/** @type {string} */ state) => ({ app: "pi-subagents", state });
+  const between = { ...world, terminals: world.terminals.map(t => t.address === "t1" ? { ...t, report: { app: "pi", state: "idle" }, records: { "subagents/run1": rec("done"), "subagents/run2": rec("working") } } : t) };
+  const errPi = say({ title: "Pi finished", level: "error", action: { name: "agent.focus", args: { terminal: "t1" } } }, false, between);
+  assert.ok(errPi, "Pi's error finish between sub-agents is said, not held back");
+  assert.deepEqual([errPi.state, errPi.event], ["late", "Task failed"]);
+  const errNeed = say({ ...agent("t2"), level: "error" });
+  assert.deepEqual([errNeed.state, errNeed.event], ["blocked", "Input required"], "an error need stays blocked and required, and is said");
+  assert.match(errNeed.say, /Error/, "the accessible text says Error for a need too");
+  assert.equal(say(agent("t2", "Pi finished")), null, "a plain sub-agent finish is still said nowhere");
+});
+test("tab indexes only count unsettled tabs in the active space; ids still reach put-away tabs", () => {
+  const spaces = [{ active: false, tabs: [{ id: "a" }, { id: "b" }] }, { active: true, tabs: [{ id: "c", settled: true }, { id: "d" }] }];
+  const select = args => say({ title: "Build", action: { name: "tab.select", args } }, false, { ...world, spaces });
+  assert.equal(select({ index: 2 }).run, null);
+  assert.equal(select({ index: 1 }).word, "Show");
+  assert.equal(select({ id: "c" }).word, "Show");
+  assert.equal(select({ id: "b" }).word, "Show");
+});
+
+test("agent.select indexes the live agents; agent.focus cannot answer a shell", () => {
+  const select = (index, agents) => say({ title: "Build", action: { name: "agent.select", args: { index } } }, false, { ...world, agents });
+  assert.equal(select(1, []).run, null);
+  const agents = [{ address: "t1" }];
+  assert.equal(select(1, agents).word, "Show");
+  for (const index of [0, 1.5, 2]) assert.equal(select(index, agents).run, null);
+  const returned = { ...world, panes: [{ ...world.panes[0], program: SHELL }] };
+  assert.equal(say(agent("t1"), false, returned).run, null, "the pane already shows the shell");
+  for (const terminal of ["t5", "t7"]) {
+    const told = say(agent(terminal), false, toolWorld);
+    assert.deepEqual([told.run, told.word, told.event], [null, "", "Input required"]);
+  }
+});
+
+test("a press on a target that is gone leads nowhere, and the words stay", () => {
+  const w = { ...toolWorld, spaces: [{ id: "s1", active: true, name: "secret-api", machine: null, branch: "fix/login-bug", tabs: [{ id: "a1", name: "Deploy it" }, { id: "a2", name: "2" }] }] };
+  const gone = [
+    { name: "pane.focus", args: { pane: "gone" } }, { name: "pane.focus", args: { terminal: "gone" } },
+    { name: "tab.select", args: { id: "gone" } }, { name: "tab.select", args: { index: 99 } },
+    { name: "space.select", args: { id: "gone" } }, { name: "space.select", args: { index: 99 } },
+    { name: "terminal.peek", args: { terminal: "gone" } }, { name: "terminal.show", args: { terminal: "gone" } },
+    { name: "kanade-quick.peek:gone", args: {} }, { name: "kanade-quick.peek:t3", args: {} },
+  ];
+  for (const action of gone) {
+    const told = say({ title: "Build finished", body: "secret-api / Deploy it", level: "success", action }, false, w);
+    assert.deepEqual([told.run, told.word], [null, ""], action.name + " " + JSON.stringify(action.args));
+    assert.deepEqual([told.title, told.body], ["Build finished", "secret-api / Deploy it"], "the words stay whole: " + action.name);
+  }
+  const alive = [
+    { name: "pane.focus", args: { pane: "p2" } }, { name: "tab.select", args: { id: "a2" } }, { name: "tab.select", args: { index: 2 } },
+    { name: "space.select", args: { id: "s1" } }, { name: "space.select", args: { index: 1 } },
+    { name: "terminal.peek", args: { terminal: "t4" } }, { name: "kanade-quick.peek:t2", args: {} },
+  ];
+  for (const action of alive) {
+    const told = say({ title: "Build finished", body: "secret-api / Deploy it", level: "success", action }, false, w);
+    assert.deepEqual(told.run, action, action.name + " " + JSON.stringify(action.args));
+    assert.equal(told.word, "Show", action.name);
+  }
+  const undoGone = say({ title: "Note deleted", action: { name: "kanade-core.undo", args: { terminal: "gone" } } }, false, w);
+  assert.deepEqual([undoGone.run?.name, undoGone.word], ["kanade-core.undo", "Undo"], "only navigation is checked: Undo still runs");
 });

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { byId, host, texts, tree } from "./lib-stubs.mjs";
 
 const HERDR = `export * from "herdr-stub";
-export const props = () => globalThis.kanadeHost.note, terminals = () => globalThis.kanadeHost.terminals ?? [], panes = () => globalThis.kanadeHost.panes ?? [], machines = () => [], closeOverlay = id => { (globalThis.kanadeHost.closed ??= []).push(id); };`;
+export const agents = () => globalThis.kanadeHost.agents ?? [], props = () => globalThis.kanadeHost.note, terminals = () => globalThis.kanadeHost.terminals ?? [], panes = () => globalThis.kanadeHost.panes ?? [], machines = () => [], closeOverlay = id => { (globalThis.kanadeHost.closed ??= []).push(id); };`;
 registerHooks({ resolve: (name, context, next) => name === "herdr-stub" ? next("herdr", context) : name === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(name, context) });
 
 const { default: Toast } = await import("../mods/kanade-toast/main.js");
@@ -193,10 +193,148 @@ test("source unknown: the generic title and body stay whole, Undo stays Undo", (
   setup(null);
 });
 
+test("without OSC, an idle Pi waits only for its own working or blocked kanade.kids", t => {
+  const end = { ...agentNote("t1", "Pi finished"), level: "success" };
+  setup(end, { terminals: [{ address: "t1", state: "live", status: "idle", program: PI }] });
+  t.after(() => { delete host.shared["kanade.kids"]; setup(null); });
+  const other = { id: "other", root: "remote/t1", status: "working" };
+  const flow = { id: "flow", root: "t1", status: "done" };
+  for (const status of ["working", "blocked"]) {
+    host.shared["kanade.kids"] = { v: 1, kids: [other, flow, { id: "step", root: "t1", parent: "flow", status }] };
+    assert.deepEqual(texts(new Toast().render()), [], status);
+  }
+  assert.deepEqual(host.closed, ["o1", "o1"]);
+  host.note = { ...end, level: "error" };
+  assert.ok(texts(new Toast().render()).includes("Task failed"));
+  host.note = agentNote("t1");
+  assert.ok(texts(new Toast().render()).includes("Input required"));
+  host.note = end;
+  host.shared["kanade.kids"] = { v: 1, kids: [other, flow] };
+  assert.ok(texts(new Toast().render()).includes("Task completed"), "the very next finish is visible");
+  assert.deepEqual(host.closed, ["o1", "o1"]);
+});
+
+test("an idle descendant through a finished terminal can own Pi work without a terminal", t => {
+  const child = { address: "C", parent: "B", state: "live", status: "idle", program: PI };
+  setup(agentNote("t1", "Pi finished"), { terminals: [child, { address: "B", parent: "t1", state: "finished" },
+    { address: "t1", state: "live", program: PI }, { address: "t4", parent: "t1", state: "live" }] });
+  t.after(() => { delete host.shared["kanade.kids"]; setup(null); });
+  // settle() changes the root to the owning terminal, not the publisher in the id.
+  const kid = { id: "pi:t1:v1:run1", root: "C", parent: "C", program: "pi", status: "blocked" };
+  host.shared["kanade.kids"] = { v: 1, kids: [kid, { id: "other-pane", root: "t4", status: "working" }, { id: "ended", root: "B", status: "blocked" }] };
+  for (const status of ["blocked", "working"]) {
+    kid.status = status;
+    assert.deepEqual(texts(new Toast().render()), [], status);
+  }
+  kid.status = "idle";
+  assert.ok(texts(new Toast().render()).includes("Task completed"));
+  assert.deepEqual(host.closed, ["o1", "o1"]);
+});
+
+test("Pi waits for an input request folded into a native descendant, not its replacement", t => {
+  const child = { address: "C", parent: "B", state: "live", status: "idle", foreground: { pid: 82 }, created_ms: 10 };
+  const end = agentNote("t1", "Pi finished");
+  setup(end, { terminals: [child, { address: "B", parent: "t1", state: "finished" }, { address: "t1", state: "live", program: PI }] });
+  t.after(() => { delete host.shared["kanade.kids"]; setup(null); });
+  host.shared["kanade.kids"] = { v: 1, kids: [], blocked: [{ address: "C", root: "t1", pid: 82, created: 10, since: 20 }] };
+  assert.deepEqual(texts(new Toast().render()), []);
+  host.note = agentNote("t1");
+  assert.ok(texts(new Toast().render()).includes("Input required"));
+  host.note = end;
+  child.foreground.pid = 83;
+  assert.ok(texts(new Toast().render()).includes("Task completed"));
+  assert.deepEqual(host.closed, ["o1"]);
+});
+
+test("a done OSC record supersedes only the matching stale Pi run, on the first render", t => {
+  const done = { app: "pi-subagents", state: "done", title: "scout" };
+  const records = { "subagents/123456789abc": done };
+  setup(agentNote("t1", "Pi finished"), { terminals: [{ address: "t1", state: "live", status: "idle", program: PI, records }] });
+  t.after(() => { delete host.shared["kanade.kids"]; setup(null); });
+  const run = "12345678-9abc-4def-8123-456789abcdef";
+  const kid = { id: `pi:t1:v1:${run}`, root: "t1", program: "pi", name: "scout", status: "working" };
+  const render = (...kids) => {
+    host.shared["kanade.kids"] = { v: 1, kids };
+    return texts(new Toast().render());
+  };
+  assert.ok(render(kid).includes("Task completed"));
+  assert.deepEqual(host.closed, []);
+  for (const id of ["pi:t1:v1:other", "pi:t1:123456789abc", "pi:t1:call:123456789abc", "proc:t1:123", `${kid.id}/lane`]) {
+    assert.deepEqual(render(kid, { ...kid, id, status: "blocked" }), [], id);
+  }
+  const child = { address: "C", state: "live", status: "idle", parent: "t1", program: PI };
+  host.terminals.push(child);
+  const local = { ...kid, root: "C", id: `pi:C:v1:${run}` };
+  assert.deepEqual(render(local), [], "same run id but a different terminal");
+  child.report = { records: { "subagents/123456789abc": done } };
+  assert.ok(render(local, kid).includes("Task completed"));
+  child.report.records["subagents/123456789abc"] = { ...done, state: "needs_attention" };
+  assert.deepEqual(render(kid), [], "a live descendant can require input before the next poll");
+  host.terminals.pop();
+  const collision = { ...kid, id: "pi:t1:v1:12345678-9abc-4444-8123-456789abcdef", status: "idle" };
+  assert.deepEqual(render(kid, collision), [], "a shortened OSC id has two claimants");
+  assert.deepEqual(render(collision, kid), []);
+  records["subagents/123456789abc"] = { ...done, app: "other" };
+  assert.deepEqual(render(kid), [], "another app cannot end this run");
+  records["subagents/123456789abc.lane"] = done;
+  assert.ok(render({ ...kid, id: `${kid.id}/lane`, status: "blocked" }).includes("Task completed"));
+});
+
 test("a sub-agent's finish is still closed unseen", () => {
   setup(agentNote("t2", "Pi finished", "o-child"), { terminals: [{ address: "t1", state: "live", program: PI }, { address: "t2", state: "live", parent: "t1", program: PI }] });
   const el = new Toast().render();
   assert.deepEqual(host.closed, ["o-child"]);
   assert.deepEqual(texts(el), []);
+  setup(null);
+});
+
+test("a sub-agent's error finish is drawn, never closed unseen", () => {
+  setup({ title: "Pi finished", body: "secret-api / Deploy it", level: "error", action: { name: "agent.focus", args: { terminal: "t2" } }, overlay: "o-err" }, { terminals: [{ address: "t1", state: "live", program: PI }, { address: "t2", state: "live", parent: "t1", program: PI }] });
+  const el = new Toast().render();
+  assert.deepEqual(host.closed, [], "an error is never closed unseen");
+  assert.ok(texts(el).includes("Task failed"), "said as a failure, not a completion");
+  assert.match(byId(el, "toast").set.accessibility_label, /Error/);
+  setup(null);
+});
+
+test("a tab or agent index that no longer exists is neither run nor offered again", () => {
+  for (const name of ["tab.select", "agent.select"]) {
+    setup({ title: "Build", action: { name, args: { index: 2 } }, overlay: "o-index" });
+    host.spaces = [{ active: true, tabs: [{ id: "a" }, { id: "b" }] }, { active: false, tabs: [{ id: "c" }, { id: "d" }] }];
+    host.agents = [{ address: "t1" }, { address: "t2" }];
+    const el = new Toast().render();
+    assert.ok(texts(el).includes("Show"), name);
+    host.spaces[0].tabs[1].settled = true;
+    host.agents.pop();
+    click(el);
+    assert.deepEqual(host.runs, [], name);
+    assert.ok(!texts(new Toast().render()).includes("Show"), name);
+  }
+  host.agents = []; setup(null);
+});
+
+test("a shell replacing an agent invalidates even a press translated into a peek", () => {
+  for (const panes of [undefined, []]) {
+    setup(agentNote("t1"), { panes });
+    const el = new Toast().render();
+    assert.ok(texts(el).includes("Show"));
+    host.terminals[0].program = SHELL;
+    if (host.panes.length) host.panes[0].program = SHELL;
+    click(el);
+    assert.deepEqual(host.runs, []);
+    assert.ok(!texts(new Toast().render()).includes("Show"));
+  }
+  setup(null);
+});
+
+test("a press whose target died since the drawing runs nothing", () => {
+  setup({ title: "Build finished", body: "secret-api / Deploy it", level: "success", action: { name: "terminal.peek", args: { terminal: "t4" } }, overlay: "o-died" });
+  const el = new Toast().render();
+  assert.ok(texts(el).includes("Show"), "the target was there when drawn");
+  host.terminals = host.terminals.filter(t => t.address !== "t4");
+  host.panes = host.panes.filter(p => p.terminal !== "t4");
+  click(el);
+  assert.deepEqual(host.runs, [], "nothing runs on a target that is gone at the press");
+  assert.deepEqual(host.closed, ["o-died"], "the toast still closes");
   setup(null);
 });
