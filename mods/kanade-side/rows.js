@@ -67,8 +67,8 @@ function ofSpace({ key, space, open, folds }, view) {
     key, name, icon: view.iconOf(space.id), head: space.active, quietDetail: true, dimDetail: true, softFront: space.active, ink: space.active ? "front" : "rest", detail: beside && where ? textOf(where, hide) : "", say: beside && where ? line([name, said(where)]) : undefined, open,
     title: rail ? line([name, ...running]) : line([name, folder(space.folder, space.name), said(where)]),
     act: cx => view.showSpace(space, cx), unfold: folds ? cx => view.fold(key, !open, cx) : undefined, menu: () => spaceMenu(view, space.id),
-    acts: rail ? [] : [{ id: "new", icon: "plus", name: "New terminal here", act: cx => view.newTab(space, null, cx) }, { id: "more", icon: "ellipsis", name: "More", act: cx => view.list.menu(cx, key) }],
-    edit: view.editOf(key, space, name), keys: { f2: cx => view.rename(key, cx) }, ...view.dragOf("space", space.id, space.machine ?? ""),
+    acts: rail ? [] : [{ id: "new", icon: "plus", name: "New terminal or agent here", act: cx => view.openNewFor(space.id, cx, key) }, { id: "more", icon: "ellipsis", name: "More", act: cx => view.list.menu(cx, key) }],
+    edit: view.editOf(key, space, name), keys: { f2: cx => view.rename(key, cx), n: cx => view.openNewFor(space.id, cx, key, true) }, ...view.dragOf("space", space.id, space.machine ?? ""),
   };
 }
 

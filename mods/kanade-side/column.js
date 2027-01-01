@@ -20,6 +20,7 @@ import { Nav, toTerminal } from "./nav.js";
 import { shortcut } from "./keys.js";
 import { option } from "./options.js";
 import { places } from "./repo.js";
+import { menuSlot, rowHeight } from "./row.js";
 import { itemOf } from "./rows.js";
 import { sizes, zoom } from "./sizes.js";
 import { palette } from "./theme.js";
@@ -289,8 +290,15 @@ export class Column {
   /** The keyboard goes to the terminal shown, once it is. @param {Context} cx */
   leave(cx) { this.nav.keyboard = false; cx.timer.after(SOON, () => toTerminal()); }
 
+  /** The creation menu of one space, at its row: the row's own menu slot, as `List.menu` places it. @param {string} id @param {Context} cx @param {string} key @param {boolean} [byKeys] */
+  openNewFor(id, cx, key, byKeys = false) {
+    const item = this.list.item(key);
+    if (!item || !this.spaceAt(id)) return;
+    const s = sizes(), x = (item.lv ?? 0) * s.x.level;
+    this.floats.open(cx, menuSlot(this.list.rowId(key)), newMenu(this, id), { x: s.x.name - s.x.inset + (byKeys ? 0 : Math.max(0, this.list.width - s.x.name - x - s.float.menu)), y: rowHeight(item, s) - 1 }, byKeys);
+  }
   /** @param {Space} space @param {string[] | null} argv @param {Context} cx */
-  newTab(space, argv, cx) { this.waitTab(space.id); run("tab.new", { space: space.id, ...(argv && { argv }) }); this.leave(cx); }
+  newTab(space, argv, cx) { const now = this.spaceAt(space.id); if (!now) return; this.waitTab(now.id); run("tab.new", { space: now.id, ...(argv && { argv }) }); this.leave(cx); }
   /** @param {string | null} machine @param {Context} cx @param {string[] | null} [argv] */
   newSpace(machine, cx, argv = null) {
     const were = new Set(this.world.spaces.map(space => space.id));

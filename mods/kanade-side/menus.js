@@ -69,7 +69,7 @@ export function spaceMenu(view, id) {
     const { rail } = view, choose = (/** @type {import("gpui-kit").Context} */ cx) => view.icons.open(cx, id);
     return [
       ...(rail ? space.tabs.map(tab => /** @type {Item} */ ({ key: `t-${tab.id}`, icon: tab.lead?.program ?? "puzzle", name: tabName(tab), state: tab.all, act: m.go(cx => view.showTab(tab, cx)) })) : []),
-      { key: "new", gap: rail ? 8 : 0, icon: "terminal", name: "New terminal here", act: m.go(cx => view.newTab(space, null, cx)) },
+      { key: "new", gap: rail ? 8 : 0, icon: "plus", name: "New terminal or agent here…", act: cx => view.openNewFor(id, cx, `s-${id}`) },
       // Folded, there is no room to write in.
       !rail && { key: "rename", icon: "pen-line", name: "Rename", detail: "F2", act: m.go(cx => view.rename(`s-${id}`, cx)) },
       { key: "icon", icon: now, name: "Icon…", act: choose, keys: { right: choose } },
@@ -93,17 +93,27 @@ export const machineMenu = (view, machine) => ({ label: names("machine", machine
   ];
 } });
 
-/** @param {Column} view @returns {MenuSpec} */
-export function newMenu(view) {
-  const space = view.world.spaces.find(space => space.active), machine = space?.machine ?? null;
+/**
+ * A terminal, or an installed agent: in the active space, or in the space `id` — active or not.
+ * The space is found again when pressed; gone, nothing starts, and no space is made in its place.
+ * @param {Column} view @param {string} [id] @returns {MenuSpec}
+ */
+export function newMenu(view, id) {
+  const space = id ? view.spaceAt(id) : view.world.spaces.find(space => space.active), machine = space?.machine ?? null;
   view.agents.look(machine);
-  return { label: "New", rows: m => {
-    const { list, failed } = view.agents.of(machine), there = list.filter(agent => agent.installed), start = (/** @type {string[] | null} */ argv) => m.go(cx => space ? view.newTab(space, argv, cx) : view.newSpace(machine, cx, argv));
+  return { label: id && space ? `New in ${spaceName(space)}` : "New", rows: m => {
+    const on = id ? view.spaceAt(id) : space;
+    if (id && !on) return [];
+    const { list, failed } = view.agents.of(on?.machine ?? machine), there = list.filter(agent => agent.installed), start = (/** @type {string[] | null} */ argv) => m.go(cx => {
+      const now = on ? view.spaceAt(on.id) : null;
+      if (now) view.newTab(now, argv, cx);
+      else if (!id && !space) view.newSpace(machine, cx, argv);
+    });
     return [
-      { key: "shell", icon: "terminal", name: "Terminal", detail: shortcut("tab.new") || "new tab", act: start(null) },
+      { key: "shell", icon: "terminal", name: "Terminal", detail: id ? undefined : shortcut("tab.new") || "new tab", act: start(null) },
       ...there.map(agent => ({ key: `agent ${agent.key}`, icon: agent, name: agent.name, act: start(agent.run) })),
       !there.length && { key: "none", icon: "bot", name: failed ? "The agents couldn’t be looked for" : list.length ? "No agent is installed" : "Looking for agents…", ink: "low" },
-      { key: "space", gap: 8, icon: "folder", name: "Space", detail: "new", act: m.go(cx => view.newSpace(machine, cx)) },
+      !id && { key: "space", gap: 8, icon: "folder", name: "Space", detail: "new", act: m.go(cx => view.newSpace(machine, cx)) },
     ];
   } };
 }

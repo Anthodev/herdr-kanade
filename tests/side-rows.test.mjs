@@ -9,7 +9,7 @@ const HERDR = `export * from "herdr-stub"; const h = globalThis.kanadeHost;
 export const exec = async (...a) => h.exec?.(...a) ?? { code: 1, stdout: "", stderr: "" }, hc = exec, window = () => ({ platform: "linux", visible: h.visible });
 export const agents = () => [], machines = () => [], terminals = () => [], setAgentOrder = () => {}, knownAgents = async () => [];`;
 registerHooks({ resolve: (name, context, next) => name === "herdr-stub" ? next("herdr", context) : name === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(name, context) });
-const { itemOf } = await import("../mods/kanade-side/rows.js"), { Column } = await import("../mods/kanade-side/column.js"), { places } = await import("../mods/kanade-side/repo.js"), { treeOf } = await import("../mods/kanade-side/tree.js");
+const { itemOf } = await import("../mods/kanade-side/rows.js"), { Column } = await import("../mods/kanade-side/column.js"), { places } = await import("../mods/kanade-side/repo.js"), { treeOf } = await import("../mods/kanade-side/tree.js"), { newMenu } = await import("../mods/kanade-side/menus.js");
 
 const tab = (id, cwd, branch = null) => ({ id, space: "s", label: id, named: true, active: true, members: [], lead: { address: id, program: null, cwd, branch, since: null, status: null }, own: null, all: null, helpers: [], shell: null });
 const space = (folder, more = {}) => ({ id: "s", name: "app", named: true, machine: null, branch: null, folder, active: true, tabs: [tab("t", folder)], ...more });
@@ -404,4 +404,81 @@ test("open on the tab row is its hour drawn: by itself, by hand, folded, and nev
   assert.deepEqual([rows.map(row => row.key), tabItemOf(rows).item.open, hours(rows)], [["s-s1", "t-t1", "h-h1"], true, []]);
   rows = rowsOf(mk([aid("h1", "idle")], false), { open: { "t-t1": true } });
   assert.deepEqual([rows.map(row => row.key), hours(rows)], [["s-s1", "t-t1", "h-h1"], []]);
+});
+
+test("a space's + and N open its dedicated creation menu, unlike …; for that space even inactive, re-read when pressed", () => {
+  h.options = {};
+  const cx = {}, opened = [], created = [], made = [], spacesMade = [], looked = [], askedFor = [];
+  const pi = { key: "pi", name: "Pi", run: ["pi"], installed: true }, old = { key: "old", name: "Old", run: ["old"], installed: false };
+  const inactive = space("/w/inactive", { id: "s2", name: "far", machine: "vps", active: false }), other = space("/w/other", { id: "s3", name: "near", machine: null, active: true });
+  const v = {
+    rail: false, fold: () => {}, iconOf: () => "house", editOf: () => null, dragOf: () => ({}), rename: () => {}, closeSpace: () => {},
+    list: { menu: (c, key, byKeys) => opened.push([c, key, byKeys]) }, arms: { drop: () => {}, is: () => false }, icons: { open: () => {} },
+    openNewFor: (id, c, key, byKeys) => created.push([id, c, key, byKeys]),
+    agents: { look: m => looked.push(m), of: m => { askedFor.push(m); return { list: [pi, old], failed: false }; } },
+    world: { spaces: [inactive, other], machines: [] }, spaceAt: id => v.world.spaces.find(s => s.id === id) ?? null,
+    newTab: (sp, argv, c) => made.push([sp, argv, c]), newSpace: (m, c, argv) => spacesMade.push([m, c, argv]),
+  };
+  const item = itemOf(row(inactive, { key: "s-s2" }), v);
+  assert.deepEqual(item.acts.map(({ id, name }) => ({ id, name })), [{ id: "new", name: "New terminal or agent here" }, { id: "more", name: "More" }]);
+  item.acts[0].act(cx); item.keys.n(cx); item.acts[1].act(cx);
+  assert.deepEqual(created, [["s2", cx, "s-s2", undefined], ["s2", cx, "s-s2", true]], "the + by pointer and N by keyboard open the creation menu");
+  assert.deepEqual(opened, [[cx, "s-s2", undefined]], "… alone opens the space's own menu: not the same");
+  assert.deepEqual(made, []);
+  const menu = newMenu(v, "s2"), rows = menuRows(menu);
+  assert.equal(menu.label, "New in far");
+  assert.deepEqual(looked, ["vps"]); assert.deepEqual(askedFor, ["vps"]);
+  assert.deepEqual(rows.filter(Boolean).map(r => r.name), ["Terminal", "Pi"], "as the global +, less Space; installed agents of this space's machine, not ones that are not");
+  const spaceRows = menuRows(item.menu());
+  assert.deepEqual(spaceRows.filter(Boolean).map(r => r.name), ["New terminal or agent here…", "Rename", "Icon…", "Close the space"], "the … menu offers the choice, by opening the same dedicated menu");
+  spaceRows[0].act(cx);
+  assert.equal(created.length, 3); assert.deepEqual(created[2], ["s2", cx, "s-s2", undefined]);
+  const fresh = { ...inactive };
+  v.world.spaces = [fresh, other];
+  rows[0].act(cx); rows[1].act(cx);
+  assert.deepEqual(made, [[fresh, null, cx], [fresh, ["pi"], cx]], "pressed for the space now there, though inactive");
+  v.agents.of = () => ({ list: [], failed: false });
+  assert.equal(menuRows(menu)[1].name, "Looking for agents…");
+  v.world.spaces = [other];
+  rows[0].act(cx); rows[1].act(cx);
+  assert.equal(made.length, 2, "a space gone since the menu was drawn starts nothing");
+  assert.deepEqual(spacesMade, [], "and no space is made in its place");
+  assert.deepEqual(menuRows(menu), []);
+});
+
+test("the global choice re-reads its space when pressed; gone, it starts nothing unless there was no space to begin with", () => {
+  h.options = {};
+  const cx = {}, made = [], spacesMade = [];
+  const active = space("/w/active", { id: "s9", name: "here", machine: null, active: true });
+  const v = { agents: { look: () => {}, of: () => ({ list: [], failed: false }) }, world: { spaces: [active], machines: [] }, spaceAt: id => v.world.spaces.find(s => s.id === id) ?? null, newTab: (sp, argv, c) => made.push([sp, argv, c]), newSpace: (m, c, argv) => spacesMade.push([m, c, argv]) };
+  const [terminal] = menuRows(newMenu(v));
+  const fresh = { ...active };
+  v.world.spaces = [fresh];
+  terminal.act(cx);
+  assert.deepEqual(made, [[fresh, null, cx]]);
+  v.world.spaces = [];
+  terminal.act(cx);
+  assert.deepEqual(made, [[fresh, null, cx]], "the space it was opened for is gone: nothing starts");
+  assert.deepEqual(spacesMade, []);
+  const [first] = menuRows(newMenu(v));
+  first.act(cx);
+  assert.deepEqual(spacesMade, [[null, cx, null]], "opened with no space at all: a space is made, as before");
+});
+
+test("a new tab names its space at the host even when inactive, and a gone space starts nothing", () => {
+  h.options = {};
+  const cx = { notify() {}, timer: { after() {} } }, col = Object.create(Column.prototype), opened = [];
+  const inactive = space("/w/inact", { id: "s7", active: false });
+  Object.assign(col, { world: { spaces: [inactive], machines: [] }, waits: [], nav: { keyboard: true }, dropped: new Set(), agents: { look() {}, of: () => ({ list: [], failed: false }) }, floats: { open: (_c, slot, spec, at, byKeys) => opened.push([slot, spec.label, at, byKeys]) }, list: { width: 272, rowId: key => `spaces/${key}`, item: key => ({ key, lv: 0 }) } });
+  col.openNewFor("s7", cx, "s-s7", true);
+  assert.deepEqual([opened[0][0], opened[0][1], opened[0][3]], ["spaces/s-s7/menu", "New in app", true]);
+  assert.equal(typeof opened[0][2].y, "number");
+  col.openNewFor("gone", cx, "s-gone");
+  assert.equal(opened.length, 1, "a gone space opens no creation menu");
+  h.runs.length = 0;
+  col.newTab(inactive, null, cx);
+  assert.deepEqual(h.runs, [["tab.new", { space: "s7" }]]);
+  h.runs.length = 0;
+  col.newTab({ ...inactive, id: "gone" }, ["pi"], cx);
+  assert.deepEqual(h.runs, []);
 });
