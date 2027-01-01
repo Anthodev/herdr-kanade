@@ -176,11 +176,15 @@ test("a sub-agent's finish is closed unseen; the main agent's, a need and an ord
   assert.deepEqual(host.closed, ["o-child"]);
   assert.deepEqual(texts(shut), []);
   assert.equal(byId(shut, "toast"), undefined);
-  for (const [only, shown] of [[note("t1", "Pi finished", "o-main"), "Pi finished"], [note("t2", "Pi needs you", "o-need"), "Pi needs you"], [{ title: "Saved", level: "success", overlay: "o-ok" }, "Saved"]]) {
+  for (const [only, shown] of [
+    [note("t1", "Pi finished", "o-main"), ["Pi", "Task completed"]],
+    [note("t2", "Pi needs you", "o-need"), ["Pi", "Input required"]],
+    [{ title: "Saved", level: "success", overlay: "o-ok" }, ["Saved"]],
+  ]) {
     host.note = only;
     const el = new Toast().render();
-    assert.ok(byId(el, "toast"), shown);
-    assert.ok(texts(el).includes(shown), shown);
+    assert.ok(byId(el, "toast"), only.title);
+    for (const line of shown) assert.ok(texts(el).includes(line), line);
   }
   assert.deepEqual(host.closed, ["o-child"], "nothing else is closed");
   host.note = null; host.terminals = []; host.closed = [];
@@ -205,13 +209,13 @@ test("Pi finished between two sub-agents is closed unseen; the true finish, its 
   host.note = note("Pi finished", "o-end");
   const end = new Toast().render();
   assert.ok(byId(end, "toast"), "the true finish stays");
-  assert.ok(texts(end).includes("Pi finished"));
+  assert.ok(texts(end).includes("Pi") && texts(end).includes("Task completed"));
   // A need is said even while the second record waits blocked.
   host.terminals = [main({ "subagents/run1": rec("done"), "subagents/run2": rec("blocked") })];
   host.note = note("Pi needs you", "o-need");
   const need = new Toast().render();
   assert.ok(byId(need, "toast"), "the need stays");
-  assert.ok(texts(need).includes("Pi needs you"));
+  assert.ok(texts(need).includes("Pi") && texts(need).includes("Input required"));
   // Not concerned: a working record on another terminal does not hold this one's true finish back.
   host.terminals = [main({ "subagents/run1": rec("done") }), { address: "t9", state: "live", program: pi, report: { app: "pi", state: "idle" }, records: { "subagents/run9": rec("working") } }];
   host.note = note("Pi finished", "o-other");

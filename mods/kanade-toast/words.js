@@ -7,7 +7,7 @@ import { branch, label, machine, path, project } from "./names.js";
 
 /** @typedef {{ title?: unknown, body?: unknown, level?: unknown, icon?: unknown, action?: { name?: string, args?: Record<string, any> } | null }} Note */
 /** @typedef {{ spaces: import("herdr").SpaceInfo[], panes: import("herdr").PaneInfo[], terminals: Record<string, any>[], machines: { name: string | null }[], home: string, quick: boolean }} World `quick`: kanade-quick is on */
-/** `word`: what a press does, "" when nothing. `copy`: it puts that in the clipboard. @typedef {{ title: string, body: string, state: import("./bar.js").State | null, icon: import("./icon.js").Glyph, word: string, run: { name: string, args: Record<string, any> } | null, copy: string | null, say: string }} Told */
+/** `word`: what a press does, "" when nothing. `copy`: it puts that in the clipboard. `event` and `workspace`: the middle and bottom lines when a terminal or tool is the known source, "" otherwise — then `title` and `body` are the whole notification, as before. @typedef {{ title: string, body: string, event: string, workspace: string, state: import("./bar.js").State | null, icon: import("./icon.js").Glyph, word: string, run: { name: string, args: Record<string, any> } | null, copy: string | null, say: string }} Told */
 
 /** Herdr's own sentence, "Pi needs you", over "<space> / <tab>". */
 const AGENT = /^(.+) (needs you|finished)$/;
@@ -20,8 +20,10 @@ const STATE = { error: "late", warning: "today", success: "done" };
 const ICON = { error: "circle-alert", warning: "triangle-alert", success: "circle-check", info: "bell" };
 /** By the mod that is called. @type {Record<string, string>} */
 const OF = { "kanade-update": "download" };
+/** The event of an agent, in the person's words. @type {Record<string, string>} */
+const EVENT = { "needs you": "Input required", finished: "Task completed" };
 /** By the end of the command; else "Open". @type {Record<string, string>} */
-const WORD = { undo: "Undo", repair: "Repair", focus: "Show", select: "Show", open: "Show", notes: "Show" };
+const WORD = { undo: "Undo", repair: "Repair", focus: "Show", select: "Show", open: "Show", notes: "Show", peek: "Show", show: "Show" };
 
 /** One line of words: no escape sequence, no control character, nothing that turns the text around. @param {unknown} raw */
 export function plain(raw) {
@@ -38,7 +40,7 @@ const programOf = (/** @type {string} */ tab, /** @type {World} */ { panes }) =>
 export function known(world) {
   /** @type {Map<string, string>} */ const map = new Map();
   const add = (/** @type {string | null | undefined} */ real, /** @type {(name: string) => string} */ fake) => {
-    const name = String(real ?? "").trim(), other = name.length < 2 ? name : fake(name);
+    const name = plain(real), other = name.length < 2 ? name : fake(name);
     if (other !== name && !map.has(name.toLowerCase())) map.set(name.toLowerCase(), other);
   };
   const { spaces, panes, terminals, machines } = world;
@@ -61,11 +63,31 @@ export function masker(world) {
   };
 }
 
-/** "<space> / <tab>" as the left column says them. @param {string} body @param {World} world */
-function placeOf(body, world) {
-  for (const space of world.spaces) for (const tab of space.tabs) if (body === `${space.name} / ${tab.name}`) return `${project(space.name)} / ${label(tab.name, programOf(tab.id, world))}`;
-  const [space, tab, ...rest] = body.split(" / ");
-  return !tab ? project(space) : rest.length ? "…" : `${project(space)} / ${label(tab)}`;
+/** The workspace a terminal sits in, by its pane's space; else a known space named first in the body. An agent's body is Herdr's "<space> / <tab>", so its first words may be trusted (`trustBody`); another notification's body is its own text, trusted only when it names a known space. Never a branch, never a tab. @param {World} world @param {Record<string, any> | null} pane @param {string} body @param {boolean} trustBody */
+function workspaceOf(world, pane, body, trustBody) {
+  const space = pane ? world.spaces.find(sp => sp.tabs.some(t => t.id === pane.tab)) : null;
+  if (space?.name) return space.name;
+  const first = String(body ?? "").split(" / ")[0]?.trim() ?? "";
+  return first && (trustBody || world.spaces.some(sp => plain(sp.name) === first)) ? first : "";
+}
+
+/** "<space> / <tab>" exactly as the world has it, or the workspace alone: a body that only says where. @param {string} text @param {World} world @param {string} workspace */
+function knownPlace(text, world, workspace) {
+  return Boolean(text) && (text === plain(workspace) || world.spaces.some(sp => sp.tabs.some(t => text === plain(`${sp.name} / ${t.name}`))));
+}
+
+/** The terminal or pane a press would show, and the program it runs — the reliable source of a notification, when there is one. Only an action that shows or focuses its target can make that target the sender: Undo, kill and the like stay generic however they are aimed, and a target that is gone names nobody. A known terminal whose program is a shell, or absent, is a plain terminal — still a source. @param {World} world @param {Note["action"]} action @param {{ name: string, args: Record<string, any> } | null} act @returns {{ program: Record<string, any> | null, pane: Record<string, any> | null, terminal: Record<string, any> | null } | null} */
+function sourceOf(world, action, act) {
+  const name = act?.name ?? "", args = action?.args ?? {};
+  const named = name.startsWith("kanade-quick.peek:") ? name.slice("kanade-quick.peek:".length) : "";
+  if (!named && !["agent.focus", "pane.focus", "terminal.peek", "terminal.show"].includes(name)) return null;
+  const address = named || (typeof args.terminal === "string" ? args.terminal : "");
+  // For terminal.show the pane is the destination, not the sender.
+  let pane = null;
+  if (address) pane = world.panes.find(p => p.terminal === address) ?? null;
+  else if (name === "pane.focus" && typeof args.pane === "string") pane = world.panes.find(p => p.pane === args.pane) ?? null;
+  const terminal = (address ? world.terminals.find(t => t.address === address) : undefined) ?? (pane?.terminal ? world.terminals.find(t => t.address === pane.terminal) : undefined) ?? null;
+  return terminal || pane?.terminal ? { program: pane?.program ?? terminal?.program ?? null, pane, terminal } : null;
 }
 
 /** What a press runs: an agent without a pane is answered in its window, and what is gone leads nowhere. @param {Note["action"]} action @param {World} world */
@@ -95,13 +117,34 @@ export function tell(note, world, hide) {
   let word = act ? alert ? "Show" : WORD[verb] ?? "Open" : "";
   // Said once, at its place.
   if (word && body === word) body = "";
+  let event = "", workspace = "", source = null;
   if (login) {
     const name = hide ? machine(login) : login, swap = (/** @type {string} */ text) => hide ? text.split(login).join(name) : text;
     [title, body, word, act, copy] = [mask(swap(title)), `hc machine login ${name}`, "Copy", null, `hc machine login ${login}`];
-  } else if (hide && alert) { title = `${target && !target.program?.shell ? label(alert[1], target.program?.name, target.app) : "An agent"} ${alert[2]}`; body = body && placeOf(body, world); }
-  else { title = mask(title); body = mask(body); }
+  } else if (alert) {
+    const pane = target?.address ? world.panes.find(p => p.terminal === target.address) ?? null : null;
+    title = hide ? target && !target.program?.shell ? label(alert[1], target.program?.name, target.app) : "An agent" : alert[1];
+    if (hide && mask(title) !== title) title = "An agent";
+    event = EVENT[alert[2]] ?? "";
+    const raw = workspaceOf(world, pane, body, true);
+    workspace = hide ? project(raw) : plain(raw);
+    body = "";
+    source = target?.program ?? pane?.program ?? null;
+  } else {
+    const found = sourceOf(world, action, act);
+    if (found) {
+      const raw = workspaceOf(world, found.pane, body, false);
+      const programName = plain(found.program?.name);
+      const message = knownPlace(body, world, raw) ? "" : mask(body);
+      event = message && title === programName ? message : [mask(title), message].filter(Boolean).join(": ");
+      // A shell, no program, or a program whose name is itself a name to hide: a plain terminal, headed Terminal with the terminal icon — never the raw sensitive word.
+      const plainTerminal = !programName || found.program?.shell || (hide && mask(programName) !== programName);
+      title = plainTerminal ? "Terminal" : programName; workspace = hide ? project(raw) : plain(raw); body = ""; source = plainTerminal ? "terminal" : found.program;
+    } else { title = mask(title); body = mask(body); }
+  }
   if (!title) [title, body] = [body || (level === "error" ? "Something went wrong" : "Notification"), ""];
   const state = alert ? alert[2] === "needs you" ? "blocked" : "done" : STATE[level] ?? null;
-  const icon = typeof note.icon === "string" && note.icon ? note.icon : target?.program ?? (login ? "log-in" : verb === "undo" ? "rotate-ccw" : OF[command[0]] ?? ICON[level] ?? ICON.info);
-  return { title, body, state, icon, word, run: act, copy, say: [level === "error" && !alert && "Error", level === "warning" && "Warning", title, body, word].filter(Boolean).join(", ") };
+  const icon = source ?? (typeof note.icon === "string" && note.icon ? note.icon : target?.program ?? (login ? "log-in" : verb === "undo" ? "rotate-ccw" : OF[command[0]] ?? ICON[level] ?? ICON.info));
+  const sourced = Boolean(event || workspace || source);
+  return { title, body, event, workspace, state, icon, word, run: act, copy, say: [level === "error" && !alert && "Error", level === "warning" && "Warning", title, sourced ? event : body, workspace, word].filter(Boolean).join(", ") };
 }

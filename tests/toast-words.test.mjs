@@ -3,12 +3,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./lib-stubs.mjs";
 const { masker, plain, tell } = await import("../mods/kanade-toast/words.js");
+const { project } = await import("../mods/kanade-toast/names.js");
 
 const PI = { key: "pi", name: "Pi", agent: true };
+const MAKE = { key: "make", name: "Make", icon: "icons/make.svg", tint: true, agent: false, shell: false };
+const SHELL = { key: "shell", name: "zsh", icon: "icons/zsh.svg", tint: true, agent: false, shell: true };
+const SENSITIVE = { key: "secret-api", name: "secret-api", icon: "icons/secret-api.svg", tint: true, agent: false, shell: false };
 const world = { home: "/home/me", quick: true, machines: [{ name: null }, { name: "kiln" }],
   spaces: [{ name: "secret-api", machine: null, branch: "fix/login-bug", tabs: [{ id: "a1", name: "Deploy it" }, { id: "a2", name: "2" }] }],
   panes: [{ pane: "p1", terminal: "t1", tab: "a1", name: "billing", branch: null, program: PI }], terminals: [{ address: "t1", state: "live", program: PI, name: "billing" }, { address: "t2", state: "live", parent: "t1", program: PI }, { address: "t3", state: "finished", program: PI }] };
 const say = (note, hide = false, w = world) => tell(note, w, hide), agent = (terminal, title = "Pi needs you") => ({ title, body: "secret-api / Deploy it", level: "warning", action: { name: "agent.focus", args: { terminal } } });
+const toolWorld = { ...world, panes: [...world.panes, { pane: "p2", terminal: "t4", tab: "a1", name: "build", branch: "fix/login-bug", program: MAKE }, { pane: "p3", terminal: "t5", tab: "a1", name: "prompt", branch: null, program: SHELL }, { pane: "p4", terminal: "t6", tab: "a1", name: "plain", branch: null, program: null }, { pane: "p6", terminal: "t8", tab: "a1", name: "runnerx", branch: null, program: SENSITIVE }], terminals: [...world.terminals, { address: "t4", state: "live", program: MAKE, name: "build" }, { address: "t5", state: "live", program: SHELL, name: "prompt" }, { address: "t6", state: "live", program: null, name: "plain" }, { address: "t7", state: "live", program: SHELL }, { address: "t8", state: "live", program: SENSITIVE, name: "runnerx" }] };
+const tool = (terminal, title = "Build finished", body = "secret-api / Deploy it") => ({ title, body, level: "success", action: { name: "terminal.peek", args: { terminal } } });
+const all = told => [told.title, told.body, told.event, told.workspace, told.say].filter(Boolean).join("|");
 
 test("one line of words, whatever comes", () => {
   assert.equal(plain("a\n\n b\t c"), "a b c"); assert.equal(plain("\x1b[31mred\x1b[0m \x1b]8;;http://x\x07link\x1b]8;;\x07\x00\x9b"), "red link"); assert.equal(plain("ab\u202ecd\u200b"), "abcd");
@@ -19,11 +26,13 @@ test("each level has its mark, and nothing is empty", () => {
   assert.equal(say({ level: "error" }).title, "Something went wrong"); assert.equal(say({}).title, "Notification"); const alone = say({ title: "\n", body: "Only this" }); assert.deepEqual([alone.title, alone.body], ["Only this", ""]);
   assert.equal(say({ title: "Bad", body: "Why", level: "error" }).say, "Error, Bad, Why");
 });
-test("an agent: its state, its logo, and the place where it is answered", () => {
+test("an agent: its name, the event and the workspace only, its state, its logo, and where it is answered", () => {
   const paned = say(agent("t1")); assert.deepEqual([paned.state, paned.icon, paned.word, paned.run], ["blocked", PI, "Show", { name: "agent.focus", args: { terminal: "t1" } }]);
-  assert.equal(say(agent("t1", "Pi finished")).state, "done");
+  assert.deepEqual([paned.title, paned.event, paned.workspace, paned.body], ["Pi", "Input required", "secret-api", ""]);
+  assert.doesNotMatch(all(paned), /Deploy it|login-bug/, "no tab, no branch, anywhere");
+  const done = say(agent("t1", "Pi finished")); assert.deepEqual([done.state, done.title, done.event, done.workspace], ["done", "Pi", "Task completed", "secret-api"]);
   assert.deepEqual(say(agent("t2")).run, { name: "kanade-quick.peek:t2", args: {} }); assert.deepEqual(say(agent("t2"), false, { ...world, quick: false }).run, { name: "terminal.peek", args: { terminal: "t2" } });
-  for (const gone of ["t3", "t9"]) { const told = say(agent(gone)); assert.equal(told.run, null); assert.equal(told.word, ""); }
+  for (const gone of ["t3", "t9"]) { const told = say(agent(gone)); assert.deepEqual([told.run, told.word, told.event, told.workspace], [null, "", "Input required", "secret-api"], "still said, with no Show when it cannot be answered"); }
 });
 test("a sub-agent's finish is said nowhere; its need, the main agent's finish and an ordinary success are", () => {
   assert.equal(say(agent("t2", "Pi finished")), null);
@@ -60,9 +69,66 @@ test("the word of an action is said once", () => {
 });
 test("hidden, no real name is left in a title or a body", () => {
   const real = /secret-api|login-bug|Deploy it|billing|kiln|\/home\/me/i, notes = [agent("t1"), agent("t1", "billing finished"), { ...agent("t9"), body: "secret-api / gone tab" }, { title: "SECRET-API is saved", body: "on fix/login-bug in /home/me/work/secret-api/src, from kiln" }, { title: "Deploy it hidden", body: "billing: done" }];
-  for (const note of notes) { const told = say(note, true); assert.doesNotMatch([told.title, told.body, told.say].join("|"), real); assert.match([say(note).title, say(note).body].join("|"), real); }
+  for (const note of notes) { const told = say(note, true); assert.doesNotMatch(all(told), real); assert.match(all(say(note)), real); }
   assert.doesNotMatch(say({ ...agent("t9"), body: "secret-api / gone tab" }, true).body, /gone/); assert.equal(masker(world)("a secret-apis b"), "a secret-apis b", "whole words only");
   assert.deepEqual(say(agent("t1"), true).run, say(agent("t1")).run, "what it does stays");
+});
+test("a terminal tool: its program, its message and the workspace, Show only where it leads", () => {
+  const found = say(tool("t4"), false, toolWorld);
+  assert.deepEqual([found.title, found.event, found.workspace, found.body, found.word, found.icon], ["Make", "Build finished", "secret-api", "", "Show", MAKE]);
+  assert.deepEqual(found.run, { name: "terminal.peek", args: { terminal: "t4" } });
+  assert.doesNotMatch(all(found), /Deploy it|login-bug/, "no tab, no branch");
+  const byPane = say({ title: "Tests passed", level: "success", action: { name: "pane.focus", args: { pane: "p2" } } }, false, toolWorld);
+  assert.deepEqual([byPane.title, byPane.event, byPane.workspace, byPane.word], ["Make", "Tests passed", "secret-api", "Show"]);
+  const words = say(tool("t4", "Build finished", "3 checks failed"), false, toolWorld);
+  assert.equal(words.event, "Build finished: 3 checks failed", "a body that is not a place is kept, with the title");
+  const gone = say(tool("t9"), false, toolWorld);
+  assert.deepEqual([gone.title, gone.event, gone.workspace, gone.body], ["Build finished", "", "", "secret-api / Deploy it"], "unknown terminal: nothing invented, nothing lost");
+  const shell = say(tool("t5", "Prompt ready"), false, toolWorld);
+  assert.deepEqual([shell.title, shell.event, shell.workspace, shell.body, shell.word, shell.icon], ["Terminal", "Prompt ready", "secret-api", "", "Show", "terminal"], "a known plain terminal is a Terminal, with its workspace and Show");
+  const bare = say(tool("t6", "Command finished"), false, toolWorld);
+  assert.deepEqual([bare.title, bare.event, bare.workspace, bare.word, bare.icon], ["Terminal", "Command finished", "secret-api", "Show", "terminal"], "a terminal with no program is still a Terminal");
+  const stray = say(tool("t7", "Deployment finished", "ship it"), false, toolWorld);
+  assert.deepEqual([stray.title, stray.event, stray.workspace, stray.word], ["Terminal", "Deployment finished: ship it", "", "Show"], "no pane, no place in the body: no fabricated workspace");
+  assert.doesNotMatch(stray.say, /secret-api|Deploy it/, "the accessible text invents no location either");
+  const quiet = say({ title: "Saved", level: "success" }, false, toolWorld);
+  assert.deepEqual([quiet.title, quiet.event, quiet.workspace, quiet.word], ["Saved", "", "", ""]);
+});
+test("terminal.show names the requested terminal, not the destination pane", () => {
+  const w = { ...toolWorld, spaces: [...toolWorld.spaces, { name: "Frontend", tabs: [{ id: "dest" }] }],
+    panes: [...toolWorld.panes, { pane: "dest", terminal: "other", tab: "dest", program: SHELL }] };
+  const action = { name: "terminal.show", args: { terminal: "t4", pane: "dest" } };
+  const n = say({ title: "Build complete", action }, false, w);
+  assert.deepEqual([n.title, n.workspace, n.run], ["Make", "secret-api", action]);
+});
+test("a custom show command does not identify a terminal as sender", () => {
+  const n = say({ title: "Logs", body: "Ready", icon: "file", action: { name: "logs.show", args: { terminal: "t4" } } }, false, toolWorld);
+  assert.deepEqual([n.title, n.body, n.icon, n.workspace], ["Logs", "Ready", "file", ""]);
+});
+test("an action that merely mentions a terminal is no sender: Undo and kill stay generic", () => {
+  const undo = say({ title: "Note deleted", body: "Undo", action: { name: "kanade-core.undo", args: { terminal: "t4" } } }, false, toolWorld);
+  assert.deepEqual([undo.title, undo.event, undo.workspace, undo.word, undo.icon], ["Note deleted", "", "", "Undo", "rotate-ccw"]);
+  assert.deepEqual(undo.run, { name: "kanade-core.undo", args: { terminal: "t4" } });
+  const kill = say({ title: "Make stopped", action: { name: "terminal.kill", args: { terminal: "t4" } } }, false, toolWorld);
+  assert.deepEqual([kill.title, kill.event, kill.workspace], ["Make stopped", "", ""]);
+  const close = say({ title: "Pane closed", action: { name: "pane.close", args: { pane: "p2" } } }, false, toolWorld);
+  assert.deepEqual([close.title, close.event, close.workspace], ["Pane closed", "", ""]);
+  const modPane = { ...toolWorld, panes: [...toolWorld.panes, { pane: "pm", terminal: null, tab: "a1", mod: "kanade-files", title: "Files", name: null }] };
+  const files = say({ title: "Files changed", action: { name: "pane.focus", args: { pane: "pm" } } }, false, modPane);
+  assert.deepEqual([files.title, files.event, files.workspace], ["Files changed", "", ""], "a mod pane is no plain terminal");
+});
+test("a terminal tool, names hidden: the message and workspace are made up, the program stays", () => {
+  const real = /secret-api|Deploy it|login-bug|build/i, told = say(tool("t4", "secret-api build in /home/me/work/secret-api", "billing: done on fix/login-bug"), true, toolWorld);
+  assert.equal(told.title, "Make");
+  assert.doesNotMatch(all(told), real);
+  assert.match(say(tool("t4", "secret-api build", "billing: done"), false, toolWorld).event, /secret-api/);
+  assert.equal(told.word, "Show");
+  const sensitive = say(tool("t8", "secret-api runnerx finished"), true, toolWorld);
+  assert.deepEqual([sensitive.title, sensitive.icon], ["Terminal", "terminal"], "a program name that is itself a hidden name is not shown raw");
+  assert.doesNotMatch(all(sensitive), /secret-api|runnerx/);
+  assert.equal(say(tool("t8"), false, toolWorld).title, "secret-api", "names not hidden: the program is still named");
+  const shellHidden = say(tool("t5", "Prompt ready"), true, toolWorld);
+  assert.deepEqual([shellHidden.title, shellHidden.workspace], ["Terminal", project("secret-api")], "a hidden shell terminal: Terminal heading, made-up workspace");
 });
 test("a login: the real command is copied, a made-up one is shown", () => {
   const note = { title: "kiln", body: "kiln needs login; run hc machine login kiln", level: "warning" }, told = say(note, true);
