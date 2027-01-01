@@ -58,6 +58,7 @@ test("source: readonly native editor, exact machine, UTF-16 line range, stable E
   host.options = { density: "compact", motion: false };
   assert.equal(byId(draw(), "code").set.state, state);
   assert.ok(byId(draw(), "edit"));
+  assert.equal(byId(draw(), "browser"), undefined);
   byId(el, "edit").on.on_click({}, cx);
   assert.deepEqual(host.runs, [["tab.new", { mod: "kanade-editor", name: "index.ts", props: target }]]);
   assert.deepEqual(host.closed, ["win-1"]);
@@ -83,6 +84,74 @@ test("the keyboard can reach Edit, return to the editor and close while it holds
   assert.ok(state.focused);
   el.on["action:kanade.preview.close"]({}, cx);
   assert.deepEqual(host.closed, ["win-1"]);
+});
+
+test("HTML globe opens the saved page by click or Tab and Enter, keeping Quick look intact", async () => {
+  const calls = [], opened = [], url = "http://127.0.0.1:8000/x.htm?__herdr_preview=tok";
+  host.read = async () => "<h1>snapshot</h1>";
+  host.exec = async (cmd, argv) => {
+    if (cmd !== "python3") return { code: 1, stdout: "" };
+    calls.push(argv);
+    return { code: 0, stdout: url };
+  };
+  for (const [file, on] of [["/repo/local.html", null], ["/repo/remote.HTM", "other"]]) {
+    const { draw, cx, key, view } = show({ file, on });
+    cx.open_url = url => opened.push(url);
+    assert.equal(byId(draw(), "browser"), undefined);
+    await nextTurn();
+    const el = draw(), state = byId(el, "code").set.state, globe = byId(el, "browser");
+    assert.equal(globe.set.accessibility_label, "Open in Browser");
+    if (on) {
+      const tab = el.on["action:kanade.next"];
+      tab({}, cx); tab({}, cx);
+      assert.ok([...tree(byId(draw(), "browser"))].some(e => e.set.border === 2));
+      key("enter");
+    } else globe.on.on_click({}, cx);
+    globe.on.on_click({}, cx); // duplicate during lookup
+    await nextTurn();
+    assert.deepEqual(calls, [["/app/mods/kanade-editor/html-preview.py", "browser", file, on ?? "", ""]]);
+    assert.deepEqual(opened, [url]);
+    assert.deepEqual(host.closed, []);
+    assert.deepEqual(host.runs, []);
+    assert.equal(byId(draw(), "code").set.state, state);
+    calls.length = opened.length = 0;
+    await view.close();
+  }
+});
+
+test("no globe on a missing file; hiding names or closing cancels pending HTML launches", async () => {
+  const opened = [];
+  host.read = async () => null;
+  const missing = show({ file: "/repo/gone.html" });
+  await nextTurn();
+  assert.equal(byId(missing.draw(), "browser"), undefined);
+  host.read = async () => "ok";
+  for (const hide of [true, false]) {
+    host.options.hide_names = false;
+    const gate = Promise.withResolvers(), calls = [];
+    host.exec = async cmd => {
+      if (cmd !== "python3") return { code: 1, stdout: "" };
+      calls.push(cmd);
+      await gate.promise;
+      return { code: 0, stdout: "http://127.0.0.1:8000/x.htm?__herdr_preview=tok" };
+    };
+    const { draw, cx, view } = show({ file: "/repo/x.htm" });
+    cx.open_url = url => opened.push(url);
+    await nextTurn();
+    const press = byId(draw(), "browser").on.on_click;
+    press({}, cx);
+    await nextTurn();
+    if (hide) {
+      host.options.hide_names = true;
+      assert.equal(byId(draw(), "browser"), undefined);
+    } else await view.close();
+    gate.resolve();
+    await nextTurn();
+    press({}, cx);
+    await nextTurn();
+    assert.deepEqual(calls, ["python3"]);
+    assert.deepEqual(opened, []);
+  }
 });
 
 test("Markdown is selectable, with no active HTML, images or links; M and the segment return to the same source", async () => {

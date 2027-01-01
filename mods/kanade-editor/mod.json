@@ -1,5 +1,9 @@
 {
   "place": "none",
   "title": "Editor",
-  "focusable": true
+  "focusable": true,
+  "cloned_from": {
+    "name": "kumi-file-editor",
+    "version": "534b5a9"
+  }
 }

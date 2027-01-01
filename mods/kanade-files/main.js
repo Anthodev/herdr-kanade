@@ -8,13 +8,14 @@
 //           On disk, kanade/files/<id>/: a copy of each file given up, 30 days; on another machine, in its state folder
 // Reads     spaces(), panes(), agents(), focused(), kanade.slide (through Page)
 // Files     main.js: the view. where.js: which folder. folder.js: what was read of it, and when. git.js, disk.js, diff.js: reading
-//           (repo.js runs git and jj).
+//           (repo.js runs git and jj). browser.js opens saved HTML from the context menu.
 //           parse.js, rows.js, pace.js, paths.js: pure. discard.js, actions.js: doing. code.js: drawing a diff.
 //           Parts of them come from elsewhere: licenses/ here, and `cloned_from` in mod.json
 // Not here  the title of the page and its icon: kanade-strip draws them from lib/mods.js
 import { View, div } from "gpui-kit";
 import { checking, focused, home, panes, props, setShared, shared, spaces } from "herdr";
 import { agentHere, canOpen, copy, mention, sorry } from "./actions.js";
+import { Browser, isHtml } from "./browser.js";
 import { commands } from "./bus.js";
 import { codeBlock, sayBlock } from "./code.js";
 import { GIVEN, canDiscard, giveUp, takeBack } from "./discard.js";
@@ -24,14 +25,14 @@ import { fileIcon } from "./icon.js";
 import { editFile, lookFile } from "./inspect.js";
 import { List } from "./list.js";
 import { isOn } from "./mods.js";
-import { names } from "./names.js";
+import { hidden, names } from "./names.js";
 import { Nav } from "./nav.js";
 import { askEditor, hasEditor, openFile } from "./open.js";
 import { Page } from "./page.js";
 import { branchText, lineCols, linesDetail, linesOf, totalDetail, totalText } from "./parse.js";
-import { baseOf, join, plain } from "./paths.js";
+import { baseOf, dirOf, join, plain } from "./paths.js";
 import { topOf } from "./repo.js";
-import { publish } from "./right.js";
+import { lowNow, pageNow, publish, rightNow } from "./right.js";
 import { ROWS, WIDER, changedRows, treeRows } from "./rows.js";
 import { sizes, zoom } from "./sizes.js";
 import { textWidth } from "./text.js";
@@ -58,6 +59,7 @@ const remembered = new Map();
 class FilesPage {
   /** @param {AsyncContext} cx */
   constructor(cx) {
+    this.browser = new Browser(); this.closed = false;
     this.floats = new Floats(cx); this.page = new Page("files");
     this.list = new List({ id: "files", floats: this.floats });
     this.nav = new Nav(cx, () => [this.list], { floats: this.floats, width: 320 });
@@ -184,9 +186,28 @@ class FilesPage {
       ...(gone || dir || !opens ? [] : [{ id: "open", icon: "external-link", name: editor ? "Open in the editor" : "Open in its application", act: (/** @type {Context} */ cx) => { cx.spawn(async () => { await openFile(path, { folder: root, on }).catch(e => sorry("It couldn’t be opened", e)); }); } }]),
     ];
   }
-  /** @param {Folder} folder @param {string} rel @param {Act[]} acts @returns {import("./float.js").MenuSpec} */
-  menuOf(folder, rel, acts) {
+  /** A menu can outlive its row, even across a refresh or a change of space.
+   * @param {Folder} folder @param {string} rel */
+  stillFile(folder, rel) {
+    if (this.closed || this.folder !== folder) return false;
+    const place = this.place();
+    if (!place || place.key !== folder.key) return false;
+    if (!this.page.tab) {
+      const now = rightNow();
+      if (!now.right.open || (pageNow(place.space, now) !== "files" && lowNow(place.space, now) !== "files")) return false;
+    }
+    if (folder.state.folders.has(rel) || folder.state.files.get(rel) === "D") return false;
+    const listing = folder.listings.get(dirOf(rel)), name = baseOf(rel);
+    const entry = listing?.list.find(e => e.name === name);
+    // Only changes can show a file before its parent folder has been listed.
+    return entry ? !entry.dir && !entry.broken : folder.state.files.has(rel) && (!listing || listing.more);
+  }
+
+  /** @param {Folder} folder @param {string} rel @param {Act[]} acts @param {import("./inspect.js").InspectProps | null} [shown] @returns {import("./float.js").MenuSpec} */
+  menuOf(folder, rel, acts, shown) {
     return { label: plain(rel), rows: m => [...acts.map(a => ({ key: a.id, icon: a.icon, name: a.name, ...(a.id === "look" ? { detail: "Space" } : a.id === "edit" ? { detail: "E" } : {}), act: m.go(a.act) })),
+      ...(shown && isHtml(rel) && !hidden() ? [{ key: "browser", icon: "globe", name: "Open in Browser",
+        act: m.go(cx => this.browser.open(cx, shown, () => this.stillFile(folder, rel))) }] : []),
       { key: "copy", icon: "copy", name: "Copy the path", act: m.go(cx => copy(cx, rel, "Path")) },
       canDiscard(folder.state, rel, folder.on) && { key: "discard", gap: 8, icon: "rotate-ccw", name: "Discard changes", act: m.go(cx => this.discard(rel, cx)) }] };
   }
@@ -204,7 +225,7 @@ class FilesPage {
       const lines = linesOf(state.lines.get(rel)), numbers = linesDetail(state.lines.get(rel), cols), from = state.from.get(rel), status = !letter && line.dim ? "ignored" : "", detail = numbers.length ? numbers : (letter === "?" || letter === "D" ? "" : said) || (state.binary.has(rel) ? "binary" : "");
       // Three hover slots: keep the external opener beside Look and Edit. Mention stays in the menu.
       const hover = acts.length > 3 ? acts.filter(a => a.id !== "mention") : acts;
-      return { key: `f/${rel}`, lv, gap, icon: line.own ? "folder-git-2" : fileIcon(rel), name, ...(line.own ? {} : { keepExt: true }), ink: gone || line.dim ? "low" : letter ? "front" : "rest", dim: line.dim, gone, state: mark, detail, ...(line.dim && !detail ? { trail: "eye-off" } : {}), acts: hover, menu: () => this.menuOf(folder, rel, acts),
+      return { key: `f/${rel}`, lv, gap, icon: line.own ? "folder-git-2" : fileIcon(rel), name, ...(line.own ? {} : { keepExt: true }), ink: gone || line.dim ? "low" : letter ? "front" : "rest", dim: line.dim, gone, state: mark, detail, ...(line.dim && !detail ? { trail: "eye-off" } : {}), acts: hover, menu: () => this.menuOf(folder, rel, acts, line.broken ? null : shown),
         say: [name, status, said, lines].filter(Boolean).join(", "), title: from ? `${plain(from)} → ${plain(rel)}` : line.dim ? `${plain(rel)}, ignored` : undefined, ...(shown ? { keys: { space: () => lookFile(shown), e: () => editFile(shown) } } : {}), ...(line.own ? {} : { act: flip, unfold: flip, open: folder.files.has(rel) }) };
     }
     if (line.kind === "code") return codeBlock(this.list, `c/${rel}/${line.from}`, line);
@@ -316,6 +337,7 @@ class FilesPage {
 export default class Files extends View {
   /** @param {any} _props @param {AsyncContext} cx */
   init(_props, cx) { this.view = new FilesPage(cx); }
+  close() { if (this.view) this.view.closed = true; }
   /** @param {Context} cx */
   render(cx) { return this.view?.render(cx) ?? div(); }
 }

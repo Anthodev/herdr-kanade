@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Features
+
+- feat(files): open HTML in the browser from Files, Quick Look and the editor
+
 ## [0.2.0] - 2027-01-01
 
 ### Features

@@ -4,10 +4,12 @@
 // Writes    no shared state. image() needs a file in the app home: one temporary asset under kanade/preview.
 // Reads     the named file on its own machine, the layout's appearance and Hide names.
 // Files     document.js prepares bounded text. picture.js checks and stages a raster image.
+//           browser.js opens saved HTML without dismissing the snapshot.
 // Not here  opening the window or the editor tab: inspect.js.
 import { View, div, image } from "gpui-kit";
 import { Editor, EditorState, TextView } from "gpui-base";
 import { checking, closeOverlay, props, readTextFile } from "herdr";
+import { Browser, isHtml } from "./browser.js";
 import { documentOf } from "./document.js";
 import { button, plateOf, tool } from "./float.js";
 import { fileIcon, icon } from "./icon.js";
@@ -55,8 +57,9 @@ class Look {
     const p = props();
     this.overlay = p?.overlay;
     /** @type {Target | null} */ this.target = valid(p) ? { file: p.file, folder: p.folder, on: p.on, line: p.line } : null;
+    this.browser = new Browser();
     this.list = new List({ id: "reading", zone: "sheet" });
-    this.nav = new Nav(cx, () => [this.list], { leave: () => this.dismiss(), first: e => this.key(e) });
+    this.nav = new Nav(cx, () => [this.list], { leave: () => this.dismiss(), first: (e, cx) => this.key(e, cx) });
     this.gone = false; /** @type {string} */ this.ring = ""; this.mode = "source"; this.rich = ""; this.note = "";
     /** @type {import("gpui-base").EditorState | null} */ this.source = null;
     /** @type {import("gpui-base").EditorState | null} */ this.json = null;
@@ -117,6 +120,14 @@ class Look {
     }
   }
 
+  get html() { return this.source && this.target && isHtml(this.target.file); }
+
+  /** @param {Context} cx */
+  openInBrowser(cx) {
+    const { target } = this;
+    if (target && this.source) this.browser.open(cx, target, () => !this.gone && this.target === target);
+  }
+
   /** @param {string} mode */
   switchTo(mode) {
     if (this.rich && !hidden()) {
@@ -126,7 +137,7 @@ class Look {
   }
   /** @param {number} by @param {Context} cx */
   tab(by, cx) {
-    const stops = hidden() ? ["close"] : [...(this.rich ? ["mode"] : []), ...(this.source ? ["edit"] : []), "close"];
+    const stops = hidden() ? ["close"] : [...(this.rich ? ["mode"] : []), ...(this.source ? ["edit"] : []), ...(this.html ? ["browser"] : []), "close"];
     const state = this.codeView();
     if (state) stops.unshift("");
     const i = this.ring || state ? stops.indexOf(this.ring) : by > 0 ? -1 : 0;
@@ -137,8 +148,9 @@ class Look {
 
   codeView() { return this.message || hidden() ? null : this.mode === "preview" ? this.json : this.source; }
 
-  /** @param {{keystroke:string, is_held?:boolean}} e */
-  key({ keystroke: key, is_held }) {
+  /** @param {{keystroke:string, is_held?:boolean}} e @param {Context} cx */
+  key({ keystroke: key, is_held }, cx) {
+    if (key === "enter" && this.ring === "browser") { if (!is_held) this.openInBrowser(cx); return true; }
     if (key === "space" || key === "escape") { if (!is_held) this.dismiss(); return true; }
     if (key === "enter" && this.ring === "close") { if (!is_held) this.dismiss(); return true; }
     if (key === "e" || (key === "enter" && this.ring === "edit")) { if (!is_held) this.edit(); return true; }
@@ -177,6 +189,7 @@ class Look {
       head.child(this.outline(el.tooltip("Switch view (M)"), ring === "mode"));
     }
     if (this.source && !hidden()) head.child(this.outline(button({ id: "edit", label: "Edit", icon: "pencil", quiet: true, zone: "float", act: () => this.edit() }).tooltip("Edit in a tab (E)"), ring === "edit"));
+    if (this.html && !hidden()) head.child(tool({ id: "browser", icon: "globe", name: "Open in Browser", zone: "float", ring: ring === "browser", act: cx => this.openInBrowser(cx) }));
     return head.child(tool({ id: "close", icon: "x", name: "Close (Esc or Space)", zone: "float", ring: ring === "close", act: () => this.dismiss() }));
   }
   /** @param {El} el @param {boolean} ring */
@@ -226,7 +239,7 @@ class Look {
       .on_action(ACTION.next, (_e, cx) => this.tab(1, cx)).on_action(ACTION.before, (_e, cx) => this.tab(-1, cx))
       .on_action("kanade.preview.close", () => this.dismiss())
       .on_action("kanade.preview.edit", () => this.edit())
-      .on_action("kanade.preview.switch", (_e, cx) => { this.key({ keystroke: "m" }); cx.notify(); })
+      .on_action("kanade.preview.switch", (_e, cx) => { this.key({ keystroke: "m" }, cx); cx.notify(); })
       .child(afterLayout("born", () => {
         if (!checking() && !this.gone && !this.codeView()) this.nav.handle.focus();
       }));

@@ -3,12 +3,15 @@
 // Writes    only on Save, local existing UTF-8 files, comparing the original bytes.
 //           Unsaved local edits: private localStorage before close, never shared.
 // Reads     readTextFile on the file's own machine; remote files are read-only.
+// Browser   Open in Browser serves the saved file (never the draft) through
+//           browser.js: a temporary loopback preview of the project assets.
 // Files     document.js: text, line endings and offsets. recovery.js: closed drafts.
 import { View, div } from "gpui-kit";
 import { Editor, EditorState, Input, InputState } from "gpui-base";
 import { checking, keys, props, readTextFile, spaces, window, writeTextFile } from "herdr";
 import { Arms } from "./arm.js";
 import { bar } from "./bar.js";
+import { Browser, isHtml } from "./browser.js";
 import { commands } from "./bus.js";
 import { UNSEEN } from "./color.js";
 import { compose, FileIssue, find, LIMIT, language, lineStart, snapshot, target } from "./document.js";
@@ -50,6 +53,7 @@ export default class EditorTab extends View {
   recoveryFailed = false;
   dirty = false;
   writing = false;
+  browser = new Browser();
   restored = false;
   loading = false;
   closed = false;
@@ -83,6 +87,7 @@ export default class EditorTab extends View {
   }
 
   get readonly() { return this.source?.on != null || Boolean(this.base?.mixed); }
+  get html() { return Boolean(this.source && isHtml(this.source.file)); }
   get busy() { return this.loading || this.pending !== null; }
 
   /** @param {string | undefined} text */
@@ -220,6 +225,16 @@ export default class EditorTab extends View {
     });
   }
 
+  /** Serves the saved file only: a draft is neither saved nor sent, and
+   * stays exactly as it is, whatever the browser makes of the file on disk.
+   * @param {Context} cx */
+  openInBrowser(cx) {
+    const { source, state } = this;
+    const owner = this.owner || visibleTab()?.id;
+    if (!source || !state || !owner) return;
+    this.browser.open(cx, source, () => !this.closed && !this.busy && this.source === source && this.state === state && visibleTab()?.id === owner);
+  }
+
   close() {
     this.closed = true;
     this.state?.release();
@@ -253,6 +268,7 @@ export default class EditorTab extends View {
   menu() {
     return { label: "Editor", rows: m => [
       this.state && !this.readonly && { key: "save", name: "Save", icon: "save", detail: hint("s"), act: m.go(cx => this.save(cx)) },
+      this.state && this.html && !hidden() && { key: "browser", name: "Open in Browser", icon: "globe", detail: this.dirty ? "Saved file" : undefined, act: m.go(cx => this.openInBrowser(cx)) },
       this.state && { key: "find", name: "Find in file", icon: "search", detail: hint("f"), act: m.go(cx => this.search(cx)) },
       this.state && { key: "wrap", name: "Wrap lines", check: this.wrap, act: m.go(() => { this.wrap = !this.wrap; this.state?.set_soft_wrap(this.wrap); }) },
       this.source && { key: "reload", icon: "refresh-cw", name: this.arms.is("reload") ? "Press again to discard edits" : this.dirty ? "Discard edits and reload" : "Reload",
@@ -277,6 +293,7 @@ export default class EditorTab extends View {
         .when(width >= 380, el => el.child(div().flex_1().min_w(0).truncate().text_size(s.small).text_color(p.muted).child(path))));
     if (status) head.child(div().id("status").max_w(Math.max(60, width * 0.35)).truncate().text_size(s.small).text_color(p.muted).tooltip(status).child(status));
     if (this.state && width >= 300) head.child(tool({ id: "find", icon: "search", name: "Find · " + hint("f"), zone: "sheet", size: s.act, act: cx => this.search(cx) }));
+    if (this.state && this.html && width >= 380) head.child(tool({ id: "browser", icon: "globe", name: this.dirty ? "Open in Browser · saved file" : "Open in Browser", zone: "sheet", size: s.act, act: cx => this.openInBrowser(cx) }));
     if (this.state && !this.readonly) head.child(tool({ id: "save", icon: "save", name: "Save · " + hint("s"), zone: "sheet", size: s.act, act: cx => this.save(cx) }));
     return head.child(tool({ id: "more", icon: "ellipsis", name: "Editor menu", zone: "sheet", size: s.act,
       floats: this.floats, align: "right", act: cx => this.more(cx) }));

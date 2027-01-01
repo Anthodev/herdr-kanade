@@ -12,10 +12,11 @@ registerHooks({ resolve(name, context, next) {
   const from = JSON.stringify(resolved.url);
   const extra = name === "gpui-base" ?
     "import { Input, InputState } from " + from + "; export const Editor = Input, EditorState = {new(o) { return Object.assign(InputState.new(o), {options:o, set_soft_wrap(v) {this.wrap=v;}}); }};" :
-    "const h = globalThis.kanadeHost; export const props = () => h.props, readTextFile = (...a) => h.read(...a), writeTextFile = (...a) => h.write(...a);";
+    "const h = globalThis.kanadeHost; export const props = () => h.props, readTextFile = (...a) => h.read(...a), writeTextFile = (...a) => h.write(...a), exec = (...a) => h.exec(...a), notify = n => h.notes.push(n);";
   return { url: "data:text/javascript," + encodeURIComponent("export * from " + from + ";" + extra), shortCircuit: true };
 } });
 const { default: EditorTab } = await import("../mods/kanade-editor/main.js");
+const { isHtml, openBrowser, previewUrl } = await import("../mods/kanade-editor/browser.js");
 
 const file = "/dev/project/- $note.js", args = { file, folder: "/dev/project", on: null, line: 2 };
 const wait = () => new Promise(resolve => setImmediate(resolve));
@@ -33,7 +34,8 @@ globalThis.localStorage = {
 
 beforeEach(() => {
   partitions.clear(); reads.length = writes.length = 0;
-  Object.assign(host, { checking: false, props: args, spaces: [{ active: true, tabs: [] }], options: {}, timers: [], disk: "one\ntwo" });
+  Object.assign(host, { checking: false, props: args, notes: [], spaces: [{ active: true, tabs: [] }], options: {}, timers: [], disk: "one\ntwo" });
+  host.exec = async () => ({ code: 1, stdout: "", stderr: "" });
   host.read = async (...request) => { reads.push(request); return host.disk; };
   host.write = async (path, value, expected) => {
     writes.push({ path, value, expected });
@@ -509,6 +511,217 @@ test("an early paint before tab publication cannot claim another tab's draft or 
   assert.equal(b.tab.state.value(), host.disk);
   assert.equal(b.tab.state.selected_range().start, 4);
   assert.notEqual(a.tab.owner, b.tab.owner);
+});
+
+const preview = "http://127.0.0.1:54321/page/index.html?__herdr_preview=tok_ABC-123";
+// The helper runs locally; the repository lookup (jj, then git) tops the file's folder.
+function browserExec(calls, { url = preview, code = 0, fail = false, gate = null } = {}) {
+  host.exec = async (cmd, argv, opts) => {
+    calls.push({ cmd, argv, opts });
+    if (cmd === "jj") return { code: 1, stdout: "", stderr: "no jj" };
+    if (cmd === "git") return { code: 0, stdout: "/dev/project\n/dev/project/.git\nabc\nrefs/heads/main\n", stderr: "" };
+    if (cmd === "python3") {
+      if (gate) await gate.promise;
+      if (fail) throw new Error("secret/path");
+      return { code, stdout: code === 0 ? url + "\n" : "", stderr: code === 0 ? "" : "secret/path" };
+    }
+    return { code: 1, stdout: "", stderr: "" };
+  };
+}
+const pythonCalls = calls => calls.filter(c => c.cmd === "python3");
+const settle = async () => { await wait(); await wait(); };
+
+test("browser helper: only .html/.htm, only the loopback token URL, root as the fourth argument", async () => {
+  for (const [path, expected] of [["/a/index.html", true], ["/a/index.htm", true], ["/a/PAGE.HTML", true], ["/a/x.xhtml", false], ["/a/index.html.bak", false], ["/a/html", false]])
+    assert.equal(isHtml(path), expected, path);
+  assert.equal(previewUrl("  " + preview + "\n"), preview);
+  for (const bad of ["", "nope", preview.replace("127.0.0.1", "localhost"), preview.replace("http:", "https:"),
+    preview.replace("54321", "99999"), preview.replace("?__herdr_preview=tok_ABC-123", ""), preview + "&x=1", preview + "#frag",
+    "http://127.0.0.1:54321/a b.html?__herdr_preview=tok"])
+    assert.equal(previewUrl(bad), null, bad);
+
+  const calls = [];
+  browserExec(calls);
+  assert.equal(await openBrowser("/dev/project/page/index.html", null), preview);
+  assert.deepEqual(pythonCalls(calls).map(c => c.argv), [["/app/mods/kanade-editor/html-preview.py", "browser", "/dev/project/page/index.html", "", "/dev/project"]]);
+  assert.equal(calls.find(c => c.cmd === "git").opts.cwd, "/dev/project/page");
+
+  calls.length = 0;
+  assert.equal(await openBrowser("/srv/site/index.htm", "machine"), preview);
+  assert.deepEqual(pythonCalls(calls)[0].argv.slice(1), ["browser", "/srv/site/index.htm", "machine", "/dev/project"]);
+  assert.equal(calls.find(c => c.cmd === "git").opts.on, "machine");
+
+  browserExec([], { code: 1 });
+  await assert.rejects(openBrowser("/dev/project/page/index.html", null));
+  browserExec([], { url: "http://127.0.0.1:1/x?__herdr_preview=" });
+  await assert.rejects(openBrowser("/dev/project/page/index.html", null));
+  browserExec([], { fail: true });
+  await assert.rejects(openBrowser("/dev/project/page/index.html", null));
+});
+
+test("open in browser: toolbar at width, menu always for loaded HTML, saved file only, draft untouched", async () => {
+  const path = "/dev/project/page/index.html", calls = [], opened = [];
+  host.props = { ...args, file: path };
+  host.disk = "<h1>saved</h1>\n";
+  browserExec(calls);
+  const { tab, cx, type, menu } = await open("index.html");
+  cx.open_url = url => opened.push(url);
+  assert.ok(byId(tab.render(), "browser"));
+  assert.equal(menu("browser").name, "Open in Browser");
+  assert.equal(menu("browser").detail, undefined);
+  tab.width = 320;
+  assert.equal(byId(tab.render(), "browser"), undefined);
+  assert.ok(menu("browser"));
+  tab.width = 600;
+
+  type("<h1>draft</h1>");
+  assert.equal(menu("browser").detail, "Saved file");
+  menu("browser").act(cx);
+  await settle();
+  assert.deepEqual(opened, [preview]);
+  assert.deepEqual(pythonCalls(calls).map(c => c.argv), [["/app/mods/kanade-editor/html-preview.py", "browser", path, "", "/dev/project"]]);
+  assert.equal(writes.length, 0);
+  assert.equal(host.disk, "<h1>saved</h1>\n");
+  assert.equal(tab.state.value(), "<h1>draft</h1>");
+  assert.ok(tab.dirty);
+});
+
+test("browser failures notify without replacing a draft warning, even on retry", async () => {
+  const calls = [], opened = [];
+  host.props = { ...args, file: "/dev/project/page/index.HTML" };
+  host.disk = "<p>saved</p>\n";
+  browserExec(calls, { code: 1 });
+  const { tab, cx, type, menu } = await open("index.HTML");
+  cx.open_url = url => opened.push(url);
+  const draft = "a".repeat(524289);
+  menu("browser").act(cx);
+  type(draft);
+  const warning = tab.message;
+  assert.match(warning, /before closing/);
+  await settle();
+  assert.deepEqual(opened, []);
+  assert.equal(host.notes.length, 1);
+  assert.match(host.notes[0].title, /Couldn't open in browser/);
+  assert.doesNotMatch(JSON.stringify(host.notes), /secret/);
+  assert.equal(tab.message, warning);
+  assert.equal(tab.state.value(), draft);
+  assert.ok(tab.dirty);
+  assert.equal(writes.length, 0);
+
+  browserExec(calls);
+  menu("browser").act(cx);
+  await settle();
+  assert.deepEqual(opened, [preview]);
+  assert.equal(tab.message, warning);
+  assert.equal(host.notes.length, 1);
+  assert.ok(tab.dirty);
+
+  cx.open_url = () => { throw new Error("no handler"); };
+  menu("browser").act(cx);
+  await settle();
+  assert.equal(host.notes.length, 2);
+  assert.deepEqual(host.notes[1], host.notes[0]);
+  assert.equal(tab.message, warning);
+  assert.equal(tab.state.value(), draft);
+});
+
+test("open in browser is absent for other files and unloaded HTML, present for remote HTML", async () => {
+  const calls = [], opened = [];
+  browserExec(calls);
+  const js = await open();
+  js.cx.open_url = url => opened.push(url);
+  assert.equal(byId(js.tab.render(), "browser"), undefined);
+  assert.equal(js.menu("browser"), undefined);
+  js.tab.openInBrowser(js.cx);
+  assert.equal(pythonCalls(calls).length, 0);
+  js.tab.close();
+
+  host.props = { ...args, file: "/dev/project/page/index.html" };
+  host.disk = null;
+  const unloaded = await open("index.html");
+  unloaded.cx.open_url = url => opened.push(url);
+  assert.equal(unloaded.tab.state, null);
+  assert.equal(byId(unloaded.tab.render(), "browser"), undefined);
+  assert.equal(unloaded.menu("browser"), undefined);
+  unloaded.tab.openInBrowser(unloaded.cx);
+  await settle();
+  assert.equal(pythonCalls(calls).length, 0);
+  assert.match(unloaded.tab.message, /not found/i);
+  unloaded.tab.close();
+
+  host.props = { ...args, file: "/srv/site/index.htm", on: "machine" };
+  host.disk = "<p>remote</p>\n";
+  const remote = await open("index.htm");
+  remote.cx.open_url = url => opened.push(url);
+  assert.equal(remote.tab.state.options.readonly, true);
+  assert.equal(remote.menu("save"), undefined);
+  assert.ok(byId(remote.tab.render(), "browser"));
+  assert.ok(remote.menu("browser"));
+  remote.menu("browser").act(remote.cx);
+  await settle();
+  assert.deepEqual(opened, [preview]);
+  assert.deepEqual(pythonCalls(calls).at(-1).argv.slice(1), ["browser", "/srv/site/index.htm", "machine", "/dev/project"]);
+  assert.equal(writes.length, 0);
+});
+
+test("a second open press while the helper starts does not start it twice", async () => {
+  const calls = [], opened = [], gate = Promise.withResolvers();
+  host.props = { ...args, file: "/dev/project/page/index.html" };
+  host.disk = "<p>x</p>\n";
+  browserExec(calls, { gate });
+  const { tab, cx, menu } = await open("index.html");
+  cx.open_url = url => opened.push(url);
+  menu("browser").act(cx);
+  menu("browser").act(cx);
+  tab.openInBrowser(cx);
+  await settle();
+  assert.equal(pythonCalls(calls).length, 1);
+  gate.resolve();
+  await settle();
+  assert.deepEqual(opened, [preview]);
+  assert.equal(pythonCalls(calls).length, 1);
+});
+
+test("a stale editor or Hide names during repository discovery stops before starting Python", async () => {
+  const calls = [], opened = [];
+  host.props = { ...args, file: "/dev/project/page/index.html" };
+  browserExec(calls);
+  const { tab, cx, menu } = await open("index.html");
+  cx.open_url = url => opened.push(url);
+  const press = menu("browser").act;
+  press(cx);
+  host.options.hide_names = true;
+  await settle();
+  press(cx);
+  host.options.hide_names = false;
+  press(cx);
+  tab.close();
+  await settle();
+  assert.deepEqual(pythonCalls(calls), []);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(host.notes, []);
+});
+
+test("enabling Hide names while the preview starts prevents opening", async () => {
+  const calls = [], opened = [], gate = Promise.withResolvers();
+  host.props = { ...args, file: "/dev/project/page/index.html" };
+  host.disk = "<p>x</p>\n";
+  browserExec(calls, { gate });
+  const { tab, cx, menu } = await open("index.html");
+  cx.open_url = url => opened.push(url);
+  menu("browser").act(cx);
+  await settle();
+  assert.equal(pythonCalls(calls).length, 1);
+  host.options.hide_names = true;
+  gate.resolve();
+  await settle();
+  assert.deepEqual(opened, []);
+  assert.equal(tab.message, "");
+  assert.equal(menu("browser"), undefined);
+  host.options.hide_names = false;
+  menu("browser").act(cx);
+  await settle();
+  assert.deepEqual(opened, [preview]);
 });
 
 test("undo during save remains recoverable if reopened before the write lands", async () => {

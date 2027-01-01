@@ -19,7 +19,7 @@ Object.assign(host, { calls: 0, exec: (cmd, args = [], { cwd } = {}) => new Prom
 }) });
 // Herdr as lib-stubs says it, and what only this mod asks of it.
 const HERDR = `const h = globalThis.kanadeHost;
-export const props = () => h.props, settings = () => ({}), home = () => "/home/me", appHome = () => h.appHome, window = () => ({ platform: "linux", active: true }), readTextFile = async () => null, exec = (...a) => h.exec(...a), layoutOptions = () => ({});
+export const props = () => h.props, settings = () => ({}), home = () => "/home/me", appHome = () => h.appHome, window = () => ({ platform: "linux", active: true }), readTextFile = async () => null, exec = (...a) => h.exec(...a), layoutOptions = () => h.options;
 export const agents = () => h.agents ?? [], panes = () => h.panes ?? [], spaces = () => h.spaces ?? [], focused = () => h.focused, run = (n, a) => { h.runs.push([n, a]); }, notify = n => { (h.notes ??= []).push(n); }, checking = () => false, nextCommand = () => new Promise(() => {}), openOverlay = o => { h.runs.push(["overlay", o]); return "o1"; };
 export const theme = () => null, shared = k => h.shared[k] ?? null, setShared = (k, v) => { h.shared[k] = structuredClone(v); }, watchFolder = () => { throw new Error("no watch"); }, keys = () => [], layout = () => null, writeTextFile = async () => {};`;
 const url = `data:text/javascript,${encodeURIComponent(HERDR)}`;
@@ -269,6 +269,71 @@ test("change bars stand at 12px in Files only: the same +8 shift at every level,
     assert.deepEqual(hits, [12, 12, 38, 64, 90], "the hit targets (and with them icons and names) did not move");
   } finally { host.focused = was; }
 });
+test("Files offers saved HTML in the menu only, rechecking the file, view and Hide names", async () => {
+  const was = { exec: host.exec, props: host.props, options: host.options, spaces: host.spaces, focused: host.focused, notes: host.notes, shared: host.shared };
+  try {
+    const url = "http://127.0.0.1:8000/a.htm?__herdr_preview=token", calls = [], opened = [];
+    host.props = { part: "page" }; host.options = {}; host.notes = []; host.shared = {};
+    host.focused = { pane: null, terminal: null, cwd: null };
+    let task, answer;
+    host.exec = async (cmd, argv) => {
+      if (cmd !== "python3") return { code: 1, stdout: "" };
+      calls.push(argv);
+      await answer.promise;
+      return { code: 0, stdout: url };
+    };
+    for (const on of [null, "vps"]) {
+      host.spaces = [{ active: true, id: "html", folder: "/w", machine: on, tabs: [] }];
+      const cx = makeCx(), view = new Files();
+      cx.spawn = () => {};
+      view.init(null, cx);
+      const page = view.view, folder = new Folder(page.place().key, "/w", on);
+      page.folder = folder;
+      const rel = "a.HtMl", file = { kind: "file", rel, name: rel, lv: 0, letter: null, own: false };
+      folder.listings.set("", listing(rel));
+      page.can = { agent: "t1", opens: true, editor: true };
+      const row = page.rowOf(folder, file, 0), browser = row => row.menu().rows({ go: f => f }).find(r => r?.key === "browser");
+      assert.deepEqual(row.acts.map(a => a.id), ["look", "edit", "open"]);
+      for (const change of [{ rel: "a.xhtml" }, { letter: "D" }, { own: true }, { kind: "folder", end: rel }])
+        assert.equal(browser(page.rowOf(folder, { ...file, ...change }, 0)), undefined);
+      const action = browser(row);
+      assert.equal(action.name, "Open in Browser");
+      assert.equal(action.icon, "globe");
+      cx.spawn = f => { task = f(cx); };
+      cx.open_url = url => opened.push(url);
+      const press = () => action.act(cx);
+      host.options.hide_names = true;
+      assert.equal(browser(row), undefined);
+      press();
+      host.options.hide_names = false;
+      answer = Promise.withResolvers();
+      press(); press();
+      answer.resolve(); await task;
+      assert.deepEqual(calls, [[join(host.appHome, "mods/kanade-editor/html-preview.py"), "browser", "/w/" + rel, on ?? "", ""]]);
+      assert.deepEqual(opened, [url]);
+      calls.length = opened.length = 0;
+      for (const cancel of ["hide", "collapse", "delete", "switch", "close"]) {
+        answer = Promise.withResolvers();
+        press();
+        await new Promise(resolve => setImmediate(resolve));
+        if (cancel === "hide") host.options.hide_names = true;
+        if (cancel === "collapse") host.shared["kanade.right"] = { v: 1, open: false };
+        if (cancel === "delete") folder.state.files.set(rel, "D");
+        if (cancel === "switch") page.folder = null;
+        if (cancel === "close") view.close();
+        answer.resolve(); await task;
+        press();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(calls.length, 1, cancel);
+        assert.deepEqual(opened, []);
+        calls.length = 0;
+        host.options.hide_names = false; host.shared = {}; folder.state.files.clear(); page.folder = folder;
+      }
+    }
+    assert.deepEqual(host.notes, []);
+  } finally { Object.assign(host, was); }
+});
+
 test("a file row: quick look on Space and edit on E, in the acts and the menu; the diff still unfolds; what is gone or a folder is not looked at", () => {
   const was = host.focused; host.spaces = []; host.panes = []; host.agents = []; host.focused = { pane: null, terminal: null, cwd: null };
   try {
