@@ -555,13 +555,50 @@ test("a space badge precedes the right-aligned branch and stays put when + and �
   }
 });
 
-test("short or absent branch: the badge leaves just enough room for both actions", () => {
-  for (const density of ["normal", "compact"]) for (const detail of ["", "a"]) {
-    const s = sizesOf(density), el = dimAt({ ...SPACE, detail }, { s });
+test("a short branch: the badge leaves just enough room for both actions", () => {
+  for (const density of ["normal", "compact"]) {
+    const s = sizesOf(density), el = dimAt({ ...SPACE, detail: "a" }, { s });
     assert.equal(byId(el, "x/badge").set.right, 14 + 2 * s.act);
-    assert.deepEqual(texts(byId(el, "x/a")), detail ? [detail] : []);
+    assert.deepEqual(texts(byId(el, "x/a")), ["a"]);
     assert.deepEqual(texts(byId(el, "x/b")), []);
   }
+});
+
+test("no branch: the badge stands at the right edge, immobile, outside both layers, and + and … stand 8px to its left — at hover and on the ring alike", () => {
+  for (const density of ["normal", "compact"]) {
+    const s = sizesOf(density), opts = { s, width: 272 };
+    const spec = { ...SPACE, detail: "" };
+    const el = dimAt(spec, opts), ring = dimAt(spec, { ...opts, ring: true });
+    const badge = byId(el, "x/badge"), ringBadge = byId(ring, "x/badge");
+    assert.ok(badge && ringBadge, "the badge is drawn without a branch to precede");
+    assert.equal(badge.set.right, s.x.end, "at rest its right edge is where a detail would end: the optical margin, not the actions strip");
+    assert.ok(el.kids.includes(badge) && ring.kids.includes(ringBadge), "outside both hover layers");
+    assert.equal(ringBadge.set.right, badge.set.right, "immobile on the ring");
+    assert.equal(badge.hovered.set.opacity, undefined, "never faded by the hover swap: it stays clickable under the pointer");
+    for (const layer of [byId(el, "x/b"), byId(ring, "x/b")]) {
+      const strip = layer.kids.find(k => k.kids?.includes(byId(layer, "x/act/new")));
+      assert.ok(byId(layer, "x/act/new") && byId(layer, "x/act/more"), "+ and … are still offered");
+      assert.deepEqual(strip.kids.map(k => k.set.id), ["x/act/new", "x/act/more"]);
+      assert.equal(strip.set.right, badge.set.right + badge.set.w + 8, "the actions stand to the left of the badge, 8px clear of it: no collision");
+      assert.equal(strip.set.top, badge.set.top, "on the badge's own line");
+    }
+    assert.equal(byId(ring, "x/a").set.opacity, 0); assert.equal(byId(ring, "x/b").set.opacity, 1, "the ring forces the offer, actions left of the unmoved badge");
+    assert.ok(el.kids.some(k => k.set.right === badge.set.right + badge.set.w + 8 + 2 * s.act + 8 && texts(k).includes(spec.name)), "the name stops 8px before the actions");
+    assert.deepEqual(texts(byId(el, "x/a")), []); assert.deepEqual(texts(byId(el, "x/b")), []);
+  }
+});
+
+test("no branch, a long name: the name is cut before the actions and given whole in the tooltip; too narrow, the badge is dropped and the actions keep their right inset", () => {
+  const name = "a-very-long-workspace-name", spec = { ...SPACE, name, detail: "" };
+  const el = dimAt(spec, { width: 272 }), badge = byId(el, "x/badge");
+  assert.ok(badge); assert.equal(badge.set.right, 20);
+  assert.equal(byId(el, "x/hit").set.tooltip, name, "what the actions and badge crowd out is said whole");
+  // At 180px the shifted strip (20 + badge + 8 + actions + 8) leaves less than a small name's room: the badge goes, the name keeps its width.
+  const narrow = dimAt({ ...SPACE, detail: "" }, { width: 180 });
+  assert.equal(byId(narrow, "x/badge"), undefined, "no room for the name beside badge and actions");
+  const strip = byId(narrow, "x/b").kids.find(k => k.kids?.includes(byId(byId(narrow, "x/b"), "x/act/new")));
+  assert.equal(strip.set.right, 14, "without the badge the actions stand at their ordinary right inset");
+  assert.equal(byId(narrow, "x/hit").set.tooltip, undefined, "the short name is not cut");
 });
 
 test("a long branch shares the action strip, leaving room for the badge and name on a narrow row", () => {

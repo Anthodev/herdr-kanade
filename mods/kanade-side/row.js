@@ -35,7 +35,7 @@ import { palette, skin } from "./theme.js";
  * @property {(cx: Context) => void} [act] @property {(cx: Context) => void} [unfold] @property {(cx: Context) => void} [middle] the middle press on the row: stopped there, with no selection or drag behind it; nothing while the row is being written, dead or far
  * @property {import("./float.js").MenuSpec | (() => import("./float.js").MenuSpec)} [menu] right click, Menu key, Shift F10
  * @property {Act[]} [acts] three at most, in place of the detail
- * @property {{ icon: string, count: number, name: string, act(cx: Context): void }} [badge] a persistent button between the name and the detail that gives way to the actions
+ * @property {{ icon: string, count: number, name: string, act(cx: Context): void }} [badge] a persistent button between the name and the detail, immobile at rest, under the pointer and on the ring: with a detail it precedes the wider of the branch and the actions, with none it stands at the detail's right margin and the actions stand to its left
  * @property {boolean} [aside] actions beside the detail, which stays (settings) @property {boolean} [pin] actions always seen (heads)
  * @property {Record<string, (cx: Context) => void>} [keys] by keystroke: "space", "delete", "f2", "n"
  * @property {(by: -1 | 1, cx: Context) => void} [move] Alt and an arrow
@@ -174,16 +174,20 @@ export function row(spec, o) {
 
   const actionRight = seg ? 14 + seg.width + 10 : 14 + (spec.end ?? 0), strip = actionRight + n * s.act;
   const badgeWidth = candidate ? 16 + 2 + Math.ceil(textWidth(String(candidate.count), s.small)) + 8 : 0;
-  // On narrow nested rows keep the fold target clear; the menu and keyboard still offer the action.
-  const badge = width - left - strip - badgeWidth - OFFER_GAP >= s.small ? candidate : undefined;
   const detail = writing || rail || seg ? "" : detailWords(spec.detail);
-  // The badge precedes the wider of the resting branch and the hover actions. Only the name stops before the badge.
-  const badgeSwap = Boolean(badge && swap && detail);
+  // Without a branch, keep the badge at the right margin and reveal actions to its left.
+  const atEnd = Boolean(candidate && swap && !detail && !seg), endRight = s.x.end + (spec.end ?? 0);
+  // On narrow nested rows keep the fold target clear; the menu and keyboard still offer the action.
+  const badgeRoom = (atEnd ? endRight + OFFER_GAP + n * s.act : strip) + badgeWidth + OFFER_GAP;
+  const badge = width - left - badgeRoom >= s.small ? candidate : undefined;
+  const badgeAtEnd = Boolean(badge && atEnd), badgeSwap = Boolean(badge && swap && detail);
+  /** The actions' right edge: at their ordinary inset, or 8px left of a badge standing at the end with no detail to precede. */
+  const actsRight = badgeAtEnd ? endRight + badgeWidth + OFFER_GAP : actionRight;
   const offerRight = strip + OFFER_GAP;
-  let right = s.x.end + (spec.end ?? 0);
+  let right = endRight;
   if (pinned) right = 26 + n * s.act + (spec.end ?? 0);
   if (seg) right = 14 + seg.width + GAP + (n ? n * s.act + 10 : 0);
-  if (badge && !badgeSwap) right = offerRight + badgeWidth;
+  if (badge && !badgeSwap) right = badgeRoom;
   const room = Math.max(0, width - left - right), size = s.text, heavy = Boolean(spec.head) || (spec.weight ?? 400) > 400;
   const nameWidth = textWidth(spec.name, size, { heavy });
   // An empty run with a column width is kept: it reserves its column and says nothing.
@@ -207,7 +211,7 @@ export function row(spec, o) {
   const wanted = detail ? det.width : 0, overWanted = over ? hov.width : 0, detailWidth = detail || least || over ? Math.max(least, Math.min(most, Math.max(wanted, overWanted))) : 0, beside = spec.aside && n && !seg && !badge ? n * s.act + 4 : 0;
   /** The room kept at the right: a trail reuses the actions' room (`least`, inside `detailWidth`) rather than adding to it, and takes its own when nothing replaces it. */
   const reserved = trail ? Math.max(detailWidth, TRAIL) : detailWidth;
-  const badgeRight = badgeSwap ? Math.max(strip, right + Math.ceil(detailWidth) + OFFER_GAP) : strip;
+  const badgeRight = badgeSwap ? Math.max(strip, right + Math.ceil(detailWidth) + OFFER_GAP) : badgeAtEnd ? endRight : strip;
   const nameRight = badgeSwap ? badgeRight + badgeWidth + OFFER_GAP : right;
   const nameRoom = badgeSwap ? width - left - nameRight : room - (reserved ? reserved + GAP : 0) - (beside ? beside + GAP : 0);
   // On a `dimDetail` row without a badge whose actions take the detail's place under the pointer or on the ring (a space's + and …), the restored detail stands before those actions on the offer layer — only when the actual name, measured as drawn, leaves it room beside them. `reserved` above is untouched, so the name is never permanently crowded for a hover-only showing; where it does not fit, the actions alone stand as before. The actions keep their right inset and targets either way.
@@ -407,7 +411,7 @@ export function row(spec, o) {
   }
 
   function actions() {
-    const at = beside && !pinned ? s.x.end + (spec.end ?? 0) + detailWidth + 4 : actionRight;
+    const at = beside && !pinned ? s.x.end + (spec.end ?? 0) + detailWidth + 4 : actsRight;
     return div().absolute().right(at).top(mid - s.act / 2).h(s.act).flex().children(acts.map(act => {
       const sure = armed === act.id, name = sure ? act.sure ?? act.name : act.name, on = sure || act.on;
       const button = div().id(`${id}/act/${act.id}`).relative().size(s.act).flex_none().rounded(s.radius.row).flex().items_center().justify_center()
