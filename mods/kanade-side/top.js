@@ -67,8 +67,8 @@ export class Top {
   render() {
     const s = sizes(), { nav, tools, floats } = this, rail = nav.width < NARROW, on = tools.includes(this.on) ? this.on : tools[0];
     const keys = nav.keyboard && nav.handle.is_focused(), ring = keys && !floats.isOpen();
-    // The layout settings show themselves over the whole head, to the keyboard, and while the menu is open. Their place stands empty otherwise, so the menu never moves under the pointer.
-    const seen = nav.inside || keys || floats.isOpen();
+    // The settings slot stays in place. The keyboard and an open menu show it immediately.
+    const hovered = keys || floats.isOpen() ? "forced" : nav.inside;
     const row = h_flex().size_full().bg(palette().chrome).items_start().pt(12).px(14);
     // Equal flexible sides centre the fixed mark even when the controls differ in width.
     const left = h_flex().flex_1(), middle = h_flex().flex_none(), rightSide = h_flex().flex_1().justify_end();
@@ -86,7 +86,7 @@ export class Top {
     }
     if (tools.includes("menu")) {
       const right = h_flex().gap(2)
-        .child(seen && tools.includes("settings") ? tool({ id: "settings", icon: "sliders-horizontal", name: settingsName(), ring: ring && on === "settings", act: () => { run("kanade-core.settings"); } }) : div().size(s.tool).flex_none())
+        .child(tool({ hovered, id: "settings", icon: "sliders-horizontal", name: settingsName(), ring: ring && on === "settings", act: () => { run("kanade-core.settings"); } }))
         .child(tool({ id: "menu", icon: "menu", name: "Menu", floats, align: "right", ring: ring && on === "menu", act: cx => floats.open(cx, "menu", mainMenu()) }));
       rightSide.child(right);
     }

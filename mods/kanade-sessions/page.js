@@ -9,7 +9,7 @@
 // 400 ms later.
 import { div } from "gpui-kit";
 import { checking, focused, layout, props, run, setShared, shared } from "herdr";
-import { moving, onSize } from "./motion.js";
+import { axis, moving, onSize } from "./motion.js";
 
 export const KEY = "kanade.slide";
 /** In ms and px. `late`: an entrance older than that is not played. */
@@ -53,7 +53,7 @@ export class Page {
     if (this.tab) { this.owner = focused()?.tab; return el; }
     const at = moving() && !checking() ? stand(readSlide(shared(KEY)), this.id, this.seen, Date.now()) : null;
     const inner = div().id(`page/${this.id}`).absolute().top(0).bottom(0).left(at?.left ?? 0).w(width).opacity(at?.opacity ?? 1).child(el);
-    if (at) for (const prop of /** @type {const} */ (["left", "opacity"])) inner.transition(prop, { duration: at.ms, easing: at.easing });
+    if (at) axis(inner, at);
     // Fires each time the page is shown again: what it had measured went with its element.
     return onSize(div().id(`pages/${this.id}`).relative().size_full().overflow_hidden(), (_size, cx) => {
       const n = readSlide(shared(KEY))?.n ?? 0;

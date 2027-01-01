@@ -40,7 +40,7 @@ test("wide: equal sides centre the fixed mark on the whole head", () => {
   assert.equal(right.set.justify_end, true);
   assert.ok(byId(left, "fold"));
   assert.ok(byId(right, "menu"));
-  assert.equal(byId(el, "settings"), undefined); // its place stands empty until hover or keyboard: unchanged
+  assert.equal(byId(el, "settings").set.opacity, 0); // its place stays reserved until hover or keyboard
   const mark = imageOf(middle);
   assert.ok(mark);
   assert.equal(mark.path, LOGO);

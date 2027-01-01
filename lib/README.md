@@ -76,7 +76,7 @@ beside your code, then `tsc -p jsconfig.json`. Both stay out of your mod's folde
 | `icon-picker.js` `IconPicker` | the panel that chooses an icon, for a space or for a mod | `new IconPicker(cx, view, { label, valid, current, write })`, then `picker.open(cx, id)` from a menu — `valid(id)` says the target is still there, `current(id)` the icon it has, `write(id, name)` keeps the choice; the icons are `SPACE_ICONS` |
 | `theme.js` `palette`, `skin`; `color.js` | colours by role | `palette().muted`; never a `#hex`, never `theme()` |
 | `sizes.js` `sizes`, `codeFont`, `windowSize`, `zoom` | measures of the density | `const s = sizes(); s.row; s.line; s.x.name` |
-| `motion.js` `slide`, `fade`, `fill`, `afterLayout`, `onSize`, `moving` | what moves outside of a list | `slide(div().id("plate").left(x), "left")` |
+| `motion.js` `slide`, `fade`, `reveal`, `fill`, `afterLayout`, `onSize`, `moving` | what moves outside of a list | `slide(div().id("plate").left(x), "left")` |
 | `text.js` `textWidth` | the width of a line in the font in use | `textWidth(name, s.text)` |
 | `options.js` `option`, `setOption`, `OPTIONS`, `SECTIONS`, `idle`, `layoutOptionsOf` | the choices of the person | `option("tabs") === "every"`; `await setOption("density", "compact")` |
 | `fonts.js` `fontList`, `fontFields`, `setFont` | the two fonts | `setFont("ui", SAME)`; kanade-core: `fontFields(shared(FONTS), fonts())` |
@@ -161,6 +161,7 @@ Your own keys start with `kanade.<mod>.`.
 - Sizes and positions that come from Herdr's events are in window px. `nav.width`, `onSize()` and `List` have
   already divided them by the zoom; your own handlers must do it (`zoom()`).
 - What moves needs a stable `.id()`; only px move, not `%`. An element drawn for the first time doesn't move.
+- Use `slide` for position and `reveal` for hover information and buttons. `List` tracks entry and exit for `hoverDetail`, chevrons and actions; don't schedule a redraw per pointer move.
 - The ids of the rows change only after `list.still()` or with the density, with Motion or without: an id that changes between a press and its release loses the click.
 - Another space, another page: `list.still()` before `set()`, else every row slides. Its scroll: `list.offset`, then `list.scrollTo(y)`: before or after
   `set()`, whatever the list held before, and on a page that isn't shown yet. The rows stay unseen until they are there.

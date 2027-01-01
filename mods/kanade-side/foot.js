@@ -29,11 +29,6 @@ const reason = (key, ill) => ({ key: `${key}-ill`, lv: 1, icon: "unplug", name: 
 /** Keep the age beside a stale gauge; the tooltip names the window or measure. @param {Ill} ill @param {string} [value] */
 const said = (ill, value = "") => ill.gone ? "no reading" : value ? `${value} · ${ill.age.replace(" min", "m")}` : ill.age;
 
-/** Quota rows the pointer is on, by their stable key: of this column view alone, so an enter or exit redraws only that view, and only when it actually changes. */
-const hovering = new WeakMap();
-/** @param {SideView} view @returns {Set<string>} */
-const hoveredOf = view => { let set = hovering.get(view); if (!set) hovering.set(view, set = new Set()); return set; };
-
 /** @param {SideView} view @param {string[]} hidden @returns {RowSpec[]} */
 function quotaRows(view, hidden) {
   const value = /** @type {any} */ (shared("kanade.quota")), now = Date.now();
@@ -72,13 +67,11 @@ function quotaRows(view, hidden) {
     const all = live.map((w, i) => { const duration = til(w); return `${i ? lower(w.name) : w.name} ${w.left}% left${duration ? ` (${w.left < 100 ? "full" : "resets"} in ${duration})` : ""}`; }).join(", ");
     // On hover, when each live window resets, full ones included; in failure the kept figure and its age stay.
     const waits = ill ? [] : live.flatMap(w => { const duration = short(w); return duration ? [`${tag(w)}: ${duration}`] : []; });
-    // The pointer on this quota row, said back at once and only on an actual enter or exit: its two details then fade between drawings, on explicit targets.
-    const hovered = hoveredOf(view), onHover = waits.length ? (/** @type {boolean} */ inside, /** @type {Context} */ cx) => { if (inside === hovered.has(key)) return; if (inside) hovered.add(key); else hovered.delete(key); cx.notify(); } : undefined;
-    if (!waits.length) hovered.delete(key);
+
     // A name ending in its plan word (“OpenCode Go”, plan “Go”) drops that word on the row: the plan stays in the title, and the shorter name is not cut at the column’s standard width. Read aloud it stays whole.
     const shortName = p.plan && p.name.toLowerCase().endsWith(` ${String(p.plan).toLowerCase()}`) ? p.name.slice(0, -(String(p.plan).length + 1)) : p.name;
-    /** @type {RowSpec & { hoverDetailOn?: boolean }} */ const row = {
-      key, icon: LOGOS[p.id] ?? "gauge", name: shortName, say: shortName !== p.name ? [p.name, ill && `${ill.why}, ${ill.when}`, all || text].filter(Boolean).join(", ") : undefined, ink: ill ? "low" : "rest", detail: ill ? said(ill, speaks ? `${speaks.left}% left` : "") : shown, hoverDetail: waits.length ? waits.join(" · ") : undefined, hoverDetailOn: waits.length ? hovered.has(key) : undefined, onHover, gauge: speaks ? gaugeOf(speaks.left, LEFT) : null, ...mark(view, Boolean(low)),
+    /** @type {RowSpec} */ const row = {
+      key, icon: LOGOS[p.id] ?? "gauge", name: shortName, say: shortName !== p.name ? [p.name, ill && `${ill.why}, ${ill.when}`, all || text].filter(Boolean).join(", ") : undefined, ink: ill ? "low" : "rest", detail: ill ? said(ill, speaks ? `${speaks.left}% left` : "") : shown, hoverDetail: waits.length ? waits.join(" · ") : undefined, gauge: speaks ? gaugeOf(speaks.left, LEFT) : null, ...mark(view, Boolean(low)),
       title: [p.plan ? `${p.name} (${p.plan})` : p.name, ill && `${ill.why}, ${ill.when}`, all || text].filter(Boolean).join(", "),
       act: flip(view, key), unfold: flip(view, key), open,
       menu: () => ({ label: p.name, rows: m => {
@@ -170,20 +163,11 @@ export function footState(view) {
 
 /** Its rows, from top to bottom; none when nothing was measured. @param {SideView} view @returns {RowSpec[]} */
 export function footRows(view, { hidden, sign } = footState(view)) {
-  // The pointer gone from the column, or folded to the rail: no quota row is hovered, before this drawing is built.
-  const wasHovered = hovering.get(view);
-  if (wasHovered && (view.rail || !view.nav.inside)) wasHovered.clear();
   // A small gap before the machine when the quotas stand above it: two groups, not one list.
   const all = [...quotaRows(view, hidden), ...machineRows(view)], now = all.filter((row, i) => all.findIndex(x => x.key === row.key) === i).map((row, i) => row.key === "machine" && i > 0 ? { ...row, gap: 6 } : row), was = last.get(view);
   // Under the pointer the column keeps its rows (column.js): one whose measure is gone, on another machine say, keeps its place and nothing else.
   const gone = view.nav.inside && was?.sign === sign ? was.rows.filter(row => !now.some(x => x.key === row.key)).map(({ key, lv, icon, name }) => /** @type {RowSpec} */ ({ key, lv, icon, name, ink: "low", detail: "gone" })) : [];
   const rows = [...now, ...gone];
-  // Nothing stale under the pointer: a quota row that went, lost its times, folded to the rail, or whose column the pointer left says no hover again.
-  const hovered = hovering.get(view);
-  if (hovered) {
-    const live = view.rail || !view.nav.inside ? null : new Set(rows.filter(row => row.hoverDetail).map(row => row.key));
-    for (const key of [...hovered]) if (!live?.has(key)) hovered.delete(key);
-  }
   last.set(view, { sign, rows });
   return rows;
 }

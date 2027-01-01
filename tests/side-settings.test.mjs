@@ -28,7 +28,9 @@ test("the head, wide: the settings button is hidden without hover or keyboard, a
   const { cx, top } = setup(), tools = top.tools;
   assert.deepEqual(tools, ["fold", "settings", "menu"]);
   let root = top.render(), box = rightBox(root);
-  assert.equal(byId(root, "settings"), undefined);
+  const hidden = byId(root, "settings");
+  assert.equal(hidden.set.opacity, 0); assert.equal(hidden.on.on_click, undefined);
+  assert.equal(hidden.set.tooltip, undefined); assert.equal(hidden.set.role, undefined);
   assert.ok(byId(root, "menu"));
   assert.equal(box.kids.length, 2);
   assert.equal(box.kids[0].set.size, 28); // the tool's own size: the place is the button's, empty
@@ -37,7 +39,8 @@ test("the head, wide: the settings button is hidden without hover or keyboard, a
   top.nav.inside = true;
   root = top.render(), box = rightBox(root);
   const button = byId(root, "settings");
-  assert.ok(button);
+  assert.equal(button.set.opacity, 1);
+  assert.deepEqual(button.moves.opacity, { duration: 220, delay: 120, easing: "ease-out" });
   assert.equal(button.set.size, 28);
   assert.equal(button.set.accessibility_label, "Layout settings, Alt Shift S");
   assert.deepEqual(box.kids.map(kid => kid.set.id), ["settings", "menu"]);
@@ -47,8 +50,9 @@ test("the head, wide: the settings button is hidden without hover or keyboard, a
   // The pointer leaves: hidden again, the Menu unmoved.
   top.nav.inside = false;
   root = top.render(), box = rightBox(root);
-  assert.equal(byId(root, "settings"), undefined);
-  assert.deepEqual(box.kids.map(kid => kid.set.id ?? ""), ["", "menu"]);
+  assert.equal(byId(root, "settings").set.opacity, 0);
+  assert.deepEqual(byId(root, "settings").moves.opacity, { duration: 220, delay: 0, easing: "ease-out" });
+  assert.deepEqual(box.kids.map(kid => kid.set.id), ["settings", "menu"]);
   assert.equal(box.kids[0].set.size, 28);
 });
 
@@ -56,7 +60,8 @@ test("the head, wide: the keyboard shows the button, walks to it, and Enter open
   bindKeys(); host.runs.length = 0;
   const { cx, top } = setup();
   top.nav.keyboard = true; top.nav.handle.focus();
-  assert.ok(byId(top.render(), "settings"));
+  assert.equal(byId(top.render(), "settings").set.opacity, 1);
+  assert.equal(byId(top.render(), "settings").moves.opacity, undefined);
   top.on = "fold";
   assert.equal(top.key("right", cx), true); assert.equal(top.on, "settings");
   assert.equal(top.key("right", cx), true); assert.equal(top.on, "menu");
@@ -66,7 +71,7 @@ test("the head, wide: the keyboard shows the button, walks to it, and Enter open
   // While the menu is open the button stays shown.
   top.nav.keyboard = false; top.nav.inside = false;
   top.floats.current = { slot: "menu", closing: false };
-  assert.ok(byId(top.render(), "settings"));
+  assert.equal(byId(top.render(), "settings").set.opacity, 1);
 });
 
 test("the head, narrow: a rail holds neither the Menu nor the settings button", () => {

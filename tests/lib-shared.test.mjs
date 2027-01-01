@@ -118,6 +118,17 @@ test("news: written once for the same words; someone else's are read as they are
   host.shared["gitlab.news"] = { text: "2", state: "purple", rev: 4 }; assert.deepEqual(R.newsOf("gitlab"), { text: "2", state: null, rev: 4 }); assert.equal(R.markOf(R.newsOf("gitlab")), "4");
 });
 
+test("page: axis keeps position and opacity together, not the generic slide or hover timings", () => {
+  const page = new P.Page("a"), draw = () => byId(page.root("page", 320), "page/a");
+  host.shared[P.KEY] = { stack: "x", phase: "out", from: "a", to: "b", dir: 1, n: 1, at: Date.now() };
+  const out = { duration: 60, easing: "ease-in" }, enter = { duration: 160, easing: "ease-out" };
+  assert.deepEqual(draw().moves, { left: out, opacity: out });
+  host.shared[P.KEY].phase = "back";
+  assert.deepEqual(draw().moves, { left: enter, opacity: enter });
+  host.options.motion = false;
+  assert.deepEqual(draw().moves, {});
+});
+
 test("page: out, in, back, and at rest whatever was missed", () => {
   const s = { stack: "x", phase: "out", from: "a", to: "b", dir: 1, n: 3, at: 1000 };
   assert.deepEqual(P.stand(s, "a", 0, 1010), { left: -24, opacity: 0, ms: 60, easing: "ease-in" }); assert.equal(P.stand(s, "b", 0, 1010).left, 0);

@@ -1,14 +1,14 @@
 // Copied from lib/ by scripts/sync-lib.mjs. Edit it there.
 // The one row of every zone. From the ground up: tint, target, what it says at rest (A), what it offers under the
 // pointer (B), its name, its mark, its gauge, the ring of the keyboard. A and B are as large as the row and neither
-// stops the pointer: hovering changes both at once, without a drawing of the script.
+// stops the pointer. List gives both explicit opacity targets on entry and exit, with no script per frame.
 // List draws it. Alone, it has no second press, no editing and no dragging: use a List of one row for those.
 import { div } from "gpui-kit";
 import { bar, hadState, SAY } from "./bar.js";
 import { contrast, mix } from "./color.js";
 import { gauge, gauges } from "./gauge.js";
 import { icon } from "./icon.js";
-import { MS, cross, fade, shift } from "./motion.js";
+import { MS, moving, reveal, shift, slideBadge } from "./motion.js";
 import { segment } from "./segment.js";
 import { sizes, zoom } from "./sizes.js";
 import { textWidth } from "./text.js";
@@ -26,7 +26,7 @@ import { palette, skin } from "./theme.js";
  * @property {string} key stable: motion, focus and editing follow it
  * @property {0 | 1 | 2 | 3} [lv] steps in
  * @property {number} [h] its height, when it isn't the usual one @property {number} [gap] room above it
- * @property {import("./icon.js").Glyph} [icon] @property {string} name @property {Detail} [detail] @property {boolean} [quietDetail] on a front row, the detail keeps its ordinary ink @property {boolean} [dimDetail] the detail (and `desc`) darker than `dim` at rest, in the nav only — by the darkest share of `dim` toward chrome still at 4.5:1 on chrome, or on a `softFront` ground; the detail is drawn 1px smaller, measured at that size, and restored to `dim` under the pointer and on the ring, standing before hover actions on the offer layer when the actual name leaves room for it; on the plate, a blocked tint or raised ground it falls back to that ground's ordinary ink, so it stays readable there @property {boolean} [softFront] a faint front ground behind a row that is not front itself — the parent of the current row: weaker than the plate, and the blocked tint, the plate, hover and the ring all still win over it @property {Detail} [hoverDetail] detail under the pointer, in place of `detail`; the wider of the two is kept, so nothing moves, and said with `hoverDetailOn` the two crossfade both ways on their own layers (explicit targets from the caller's redraw: out at once over 220 ms ease-out, in after 120 ms over 220 ms ease-out — 340 ms in all; immediate with Motion off); left out, the instant native hover swap stands. The actions still win. @property {boolean} [hoverDetailOn] the pointer is on the row, said by the caller from its `onHover` with one redraw on the actual enter or exit: Herdr does not transition `.hover` opacity changes, so the fade runs on the explicit targets between drawings, back from wherever a quick leave caught it @property {import("./icon.js").Glyph} [trail] a muted drawing at the right at rest, in place of a detail; the actions take its place under the pointer or on the ring, and its room is kept. Not drawn with a detail or a hover detail. @property {string} [desc] a second line, quieter
+ * @property {import("./icon.js").Glyph} [icon] @property {string} name @property {Detail} [detail] @property {boolean} [quietDetail] on a front row, the detail keeps its ordinary ink @property {boolean} [dimDetail] the detail (and `desc`) darker than `dim` at rest, in the nav only — by the darkest share of `dim` toward chrome still at 4.5:1 on chrome, or on a `softFront` ground; the detail is drawn 1px smaller, measured at that size, and restored to `dim` under the pointer and on the ring, standing before hover actions on the offer layer when the actual name leaves room for it; on the plate, a blocked tint or raised ground it falls back to that ground's ordinary ink, so it stays readable there @property {boolean} [softFront] a faint front ground behind a row that is not front itself — the parent of the current row: weaker than the plate, and the blocked tint, the plate, hover and the ring all still win over it @property {Detail} [hoverDetail] detail under the pointer, in place of `detail`; the wider of the two is kept, so nothing moves, and List crossfades them. The actions still win. @property {boolean} [hoverDetailOn] standalone row: explicit hover target instead of native hover @property {import("./icon.js").Glyph} [trail] a muted drawing at the right at rest, in place of a detail; the actions take its place under the pointer or on the ring, and its room is kept. Not drawn with a detail or a hover detail. @property {string} [desc] a second line, quieter
  * @property {boolean} [head] heavier: a title @property {number} [weight] a name weight short of `head` (550), measured as heavy above the regular weight @property {boolean} [keepExt] a long name is cut in the middle, its extension kept visible; the whole name stays in the tooltip. Files only, for now. @property {"front" | "rest" | "low"} [ink] @property {boolean} [gone] struck through @property {boolean} [dim] dim and italic at rest — in the nav, name and left icon a step darker on chrome; hovered, focused or current, ordinary ink again
  * @property {import("./bar.js").State | null} [state] null: none now, but it can come; undefined: this row never has one
  * @property {import("./gauge.js").Gauge | null} [gauge] @property {import("./gauge.js").Gauge[] | null} [gauges]
@@ -35,7 +35,7 @@ import { palette, skin } from "./theme.js";
  * @property {(cx: Context) => void} [act] @property {(cx: Context) => void} [unfold] @property {(cx: Context) => void} [middle] the middle press on the row: stopped there, with no selection or drag behind it; nothing while the row is being written, dead or far
  * @property {import("./float.js").MenuSpec | (() => import("./float.js").MenuSpec)} [menu] right click, Menu key, Shift F10
  * @property {Act[]} [acts] three at most, in place of the detail
- * @property {{ icon: string, count: number, name: string, act(cx: Context): void }} [badge] a persistent button between the name and the detail, immobile at rest, under the pointer and on the ring: with a detail it precedes the wider of the branch and the actions, with none it stands at the detail's right margin and the actions stand to its left
+ * @property {{ icon: string, count: number, name: string, hovered?: boolean, act(cx: Context): void }} [badge] a persistent button between the name and the detail: with a detail it precedes the wider of the branch and the actions and stays put on the offer; with none it stands at the detail's right margin at rest and shifts left with its count, ahead of the actions at their ordinary inset, under the pointer (List tracks it; standalone rows supply `hovered`) and on the ring
  * @property {boolean} [aside] actions beside the detail, which stays (settings) @property {boolean} [pin] actions always seen (heads)
  * @property {Record<string, (cx: Context) => void>} [keys] by keystroke: "space", "delete", "f2", "n"
  * @property {(by: -1 | 1, cx: Context) => void} [move] Alt and an arrow
@@ -48,13 +48,17 @@ import { palette, skin } from "./theme.js";
  * @property {string} [say] read aloud in place of the name @property {string} [title] tooltip; without it, a text cut short is given whole
  * @property {(inside: boolean, cx: Context) => void} [onHover] watch the whole row, including its actions and current plate
  * @property {{ icon: import("./icon.js").Glyph, text: string, extra?: string }} [peek] an unfolded line; its optional suffix only when it fits. The tooltip moves here.
+ * @property {RowSpec["peek"] | null} [closedPeek] the same drawing, clipped as its slot closes; null primes an empty layer. Neither takes room or a tooltip.
  * @property {number} [end] more room at the right
  */
+/** @typedef {{ visibleAt: number | null, blocked: string | null }} ActionPress */
 /**
  * What List adds. Alone, `id` and `width` are enough.
  * @typedef {object} RowOptions
  * @property {string} id @property {number} width @property {Zone} [zone] @property {import("./float.js").Floats | null} [floats] @property {import("./fields.js").Fields | null} [fields]
  * @property {boolean} [ring] the keyboard is on it @property {string | null} [armed] the action waiting for its second press @property {boolean} [lifted] in the hand
+ * @property {ActionPress} [actionPress] the list's pointer state, kept across redraws between press and click
+ * @property {boolean} [hovered] the pointer is over this offer @property {RowSpec["onHover"]} [onHover] reports entry and exit to List
  * @property {boolean} [here] this list shows where the person is: the icon of its current row is in accent @property {boolean} [rail] icon and mark only
  * @property {boolean} [quiet] no hover: something is being dragged @property {boolean} [still] its mark doesn't breathe @property {boolean} [far] out of sight: it looks the same, with nothing for the pointer @property {boolean} [dead] on its way out
  * @property {(f: (cx: Context) => void, cx: Context) => void} [run] calls what the row was given
@@ -139,7 +143,9 @@ export function row(spec, o) {
   const grip = Boolean(spec.grip) && !rail && !writing;
   const left = s.x.name + x + (grip ? GRIP_SHIFT : 0), blocked = spec.state === "blocked", front = Boolean(spec.front);
   const el = div().id(`${id}/row`).relative().w_full().h(h);
-  if (spec.onHover && !rail && !dead && !far) el.on_hover(spec.onHover);
+  if (!rail && !dead && !far && !quiet && !writing && (o.onHover || spec.onHover)) {
+    el.on_hover((inside, cx) => { o.onHover?.(inside, cx); spec.onHover?.(inside, cx); });
+  }
 
   // The state's ground gives way to the plate: a row both blocked and current still looks current.
   if (blocked || (spec.state !== undefined && hadState(`${id}/bar`))) {
@@ -175,14 +181,14 @@ export function row(spec, o) {
   const actionRight = seg ? 14 + seg.width + 10 : 14 + (spec.end ?? 0), strip = actionRight + n * s.act;
   const badgeWidth = candidate ? 16 + 2 + Math.ceil(textWidth(String(candidate.count), s.small)) + 8 : 0;
   const detail = writing || rail || seg ? "" : detailWords(spec.detail);
-  // Without a branch, keep the badge at the right margin and reveal actions to its left.
-  const atEnd = Boolean(candidate && swap && !detail && !seg), endRight = s.x.end + (spec.end ?? 0);
+  const endRight = s.x.end + (spec.end ?? 0);
+  // The room kept for the badge is the offer's, the wider place it takes: the name stops before it in both places, and never moves.
   // On narrow nested rows keep the fold target clear; the menu and keyboard still offer the action.
-  const badgeRoom = (atEnd ? endRight + OFFER_GAP + n * s.act : strip) + badgeWidth + OFFER_GAP;
+  const badgeRoom = strip + badgeWidth + OFFER_GAP;
   const badge = width - left - badgeRoom >= s.small ? candidate : undefined;
-  const badgeAtEnd = Boolean(badge && atEnd), badgeSwap = Boolean(badge && swap && detail);
-  /** The actions' right edge: at their ordinary inset, or 8px left of a badge standing at the end with no detail to precede. */
-  const actsRight = badgeAtEnd ? endRight + badgeWidth + OFFER_GAP : actionRight;
+  const badgeAtEnd = Boolean(badge && swap && !detail && !seg), badgeSwap = Boolean(badge && swap && detail);
+  const hovered = o.hovered ?? spec.hoverDetailOn ?? badge?.hovered;
+  const offered = forced || (!quiet && Boolean(hovered));
   const offerRight = strip + OFFER_GAP;
   let right = endRight;
   if (pinned) right = 26 + n * s.act + (spec.end ?? 0);
@@ -211,7 +217,7 @@ export function row(spec, o) {
   const wanted = detail ? det.width : 0, overWanted = over ? hov.width : 0, detailWidth = detail || least || over ? Math.max(least, Math.min(most, Math.max(wanted, overWanted))) : 0, beside = spec.aside && n && !seg && !badge ? n * s.act + 4 : 0;
   /** The room kept at the right: a trail reuses the actions' room (`least`, inside `detailWidth`) rather than adding to it, and takes its own when nothing replaces it. */
   const reserved = trail ? Math.max(detailWidth, TRAIL) : detailWidth;
-  const badgeRight = badgeSwap ? Math.max(strip, right + Math.ceil(detailWidth) + OFFER_GAP) : badgeAtEnd ? endRight : strip;
+  const badgeRight = badgeSwap ? Math.max(strip, right + Math.ceil(detailWidth) + OFFER_GAP) : strip;
   const nameRight = badgeSwap ? badgeRight + badgeWidth + OFFER_GAP : right;
   const nameRoom = badgeSwap ? width - left - nameRight : room - (reserved ? reserved + GAP : 0) - (beside ? beside + GAP : 0);
   // On a `dimDetail` row without a badge whose actions take the detail's place under the pointer or on the ring (a space's + and …), the restored detail stands before those actions on the offer layer — only when the actual name, measured as drawn, leaves it room beside them. `reserved` above is untouched, so the name is never permanently crowded for a hover-only showing; where it does not fit, the actions alone stand as before. The actions keep their right inset and targets either way.
@@ -231,22 +237,11 @@ export function row(spec, o) {
   if (lit) offer.child(ownIcon(overInk));
   if (offerDetail) offer.child(offerDetailAt(detail, runs, det.cols));
   if (acting && !pinned) offer.child(actions());
-  if (chevron || lit || swap || (acting && spec.aside)) {
-    if (forced) { base.opacity(0); offer.opacity(1); }
-    else { offer.opacity(0); if (!quiet) { base.hover(e => e.opacity(0)); offer.hover(e => e.opacity(1)); } }
-    // Unseen, and nothing to press either.
-    if (!quiet || forced) el.child(base).child(offer); else el.child(base);
-  }
-  // Two-stage crossfade on explicit targets (`.hover` opacity is not transitioned): outgoing now (220 ms ease-out), incoming after 120 ms (220 ms ease-out) — 340 ms in all, both ways.
-  // Without `hoverDetailOn` the native swap stays instant, as do the swaps above; the room kept never moves.
+  if (chevron || lit || swap || (acting && spec.aside)) swapLayers(base, offer);
   if (over) {
     const atRest = div().id(`${id}/detail`).absolute().inset_0(), under = div().id(`${id}/hover-detail`).absolute().inset_0().child(detailAt(over, overRuns, hov.cols));
     if (detail) atRest.child(detailAt(detail, runs, det.cols));
-    if (forced || (spec.hoverDetailOn && !quiet)) { (forced ? fade(atRest) : cross(atRest)).opacity(0); (forced ? fade(under) : cross(under, MS.crossDelay)).opacity(1); }
-    else if (spec.hoverDetailOn !== undefined) { (spec.hoverDetailOn === false && !quiet ? cross(atRest, MS.crossDelay) : fade(atRest)).opacity(1); (spec.hoverDetailOn === false && !quiet ? cross(under) : fade(under)).opacity(0); }
-    else { fade(atRest); fade(under); if (!quiet) { atRest.hover(e => e.opacity(0)); under.opacity(0).hover(e => e.opacity(1)); } }
-    el.child(atRest);
-    if (!quiet || forced) el.child(under);
+    swapLayers(atRest, under);
   }
   if (grip) el.child(gripMark());
   if (!rail && spec.guides) el.child(guidesMark());
@@ -261,19 +256,39 @@ export function row(spec, o) {
     el.child(desc);
   }
   if (badge) {
+    // The target stays clear of the actions. Only its drawing can cross their strip.
     const color = front ? p.foreground : p.muted;
-    el.child(div().id(`${id}/badge`).absolute().right(badgeRight).top(mid - s.act / 2).w(badgeWidth).h(s.act).rounded(s.radius.row)
-      .flex().items_center().justify_center().gap(2).role("button").accessibility_label(badge.name).tooltip(badge.name)
+    const button = div().id(`${id}/badge`).absolute().right(badgeRight).top(mid - s.act / 2).w(badgeWidth).h(s.act).rounded(s.radius.row)
+      .role("button").accessibility_label(badge.name).tooltip(badge.name)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); run(cx => badge.act(cx), cx); })
-      .hover(e => e.bg(front && zone === "float" ? k.base : p.raised))
+      .hover(e => e.bg(front && zone === "float" ? k.base : p.raised));
+    const face = badgeAtEnd ? div().id(`${id}/badge/face`).absolute().top(0).left(offered ? 0 : strip - endRight).w(badgeWidth).h(s.act) : button;
+    if (badgeAtEnd && !forced && !quiet) slideBadge(face, offered);
+    face.flex().items_center().justify_center().gap(2)
       .child(icon(badge.icon, { size: 15, ink: color }))
-      .child(div().text_size(s.small).line_height(`${LINE}px`).text_color(color).whitespace_nowrap().child(String(badge.count))));
+      .child(div().text_size(s.small).line_height(`${LINE}px`).text_color(color).whitespace_nowrap().child(String(badge.count)));
+    if (badgeAtEnd) button.child(face);
+    el.child(button);
   }
   if (pinned) el.child(actions());
   if (seg) el.child(div().absolute().right(14).top(mid - s.seg / 2).child(seg.el));
   if (ring && !writing) el.child(div().absolute().left(s.x.inset + x).right(s.x.inset).top(1).bottom(1).rounded(s.radius.row).border(2).border_color(p.accent));
   return el;
+
+  /** Standalone rows without a pointer owner and ink-only swaps keep their native hover.
+   * @param {El} rest @param {El} under */
+  function swapLayers(rest, under) {
+    if (hovered === undefined && !forced && !quiet) {
+      rest.hover(e => e.opacity(0));
+      under.opacity(0).hover(e => e.opacity(1));
+    } else {
+      reveal(rest, !offered, forced || quiet);
+      reveal(under, offered, forced || quiet);
+    }
+    el.child(rest);
+    if (!quiet || forced) el.child(under);
+  }
 
   /** What is pressed: the whole row. Its ground stops 1 px before each edge, the press doesn't: after a scroll the pointer is anywhere, between two rows too. */
   function target() {
@@ -284,20 +299,24 @@ export function row(spec, o) {
     hit.role(spec.check === undefined ? "button" : "check_box").accessibility_label(words(spec)).aria_selected(front);
     if (hover) hit.child(ground().id(`${id}/ground`).hover(e => e.bg(k.hover)));
     const cut = nameWidth > nameRoom || wanted > most || overWanted > most, tip = spec.title ?? (rail || cut ? [spec.name, detailWords(spec.detail), over && over !== detailWords(spec.detail) ? over : ""].filter(Boolean).join(", ") : "");
-    if (spec.peek && !rail && !writing && !quiet) {
-      // Inside the same hit target: the tooltip won't cover this line while the pointer is over the name.
-      // The line stands under the name: `left` is its own place (the level indent and a grip are in it),
-      // and this line is inside the hit target, `s.x.inset + x` from the row's left, so both places are
-      // shifted back by that. A smaller icon is centred in the 16px wrapper `icon` returns, so the wrapper
-      // starts half the difference before the name's place for the drawing itself to start on it.
-      const { icon: glyph, text, extra } = spec.peek, both = extra ? `${text} · ${extra}` : "";
-      const atName = left - (s.x.inset + x), iconW = 12, gap = 6;
-      const shown = both && textWidth(both, s.small) <= room - iconW - gap ? both : text;
-      const line = div().id(`${id}/peek`).absolute().left(0).right(0).top(s.row).h(s.line)
-        .child(div().absolute().left(atName - (16 - iconW) / 2).top(-1).child(icon(glyph, { ink: p.muted, size: iconW })))
-        .child(div().absolute().left(atName + iconW + gap).right(s.x.end - s.x.inset).top(-1).h(16).truncate().text_size(s.small).line_height("16px").text_color(p.muted).child(shown));
-      if (tip) line.tooltip(tip);
-      hit.child(line);
+    const peek = spec.peek ?? (spec.closedPeek !== undefined && moving() ? spec.closedPeek : undefined);
+    if (peek !== undefined && !rail && !writing && !quiet) {
+      // Keep the layer even before a late repository answer: the first opacity never animates.
+      const line = div().id(`${id}/peek`).absolute().left(0).right(0).top(s.row).h(s.line);
+      if (peek) {
+        // Inside the same hit target: the tooltip won't cover this line while the pointer is over the name.
+        // The line stands under the name: `left` is its own place (the level indent and a grip are in it),
+        // and this line is inside the hit target, `s.x.inset + x` from the row's left, so both places are
+        // shifted back by that. A smaller icon is centred in the 16px wrapper `icon` returns, so the wrapper
+        // starts half the difference before the name's place for the drawing itself to start on it.
+        const { icon: glyph, text, extra } = peek, both = extra ? `${text} · ${extra}` : "";
+        const atName = left - (s.x.inset + x), iconW = 12, gap = 6;
+        const shown = both && textWidth(both, s.small) <= room - iconW - gap ? both : text;
+        line.child(div().absolute().left(atName - (16 - iconW) / 2).top(-1).child(icon(glyph, { ink: p.muted, size: iconW })))
+          .child(div().absolute().left(atName + iconW + gap).right(s.x.end - s.x.inset).top(-1).h(16).truncate().text_size(s.small).line_height("16px").text_color(p.muted).child(shown));
+      }
+      if (tip) (spec.peek ? line : hit).tooltip(tip);
+      hit.child(reveal(line, Boolean(spec.peek), forced));
     } else if (tip && !writing && !quiet) hit.tooltip(tip);
     if (o.press && !writing) hit.on_mouse_down("left", o.press);
     if (spec.middle && !writing) hit.on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); run(/** @type {(cx: Context) => void} */ (spec.middle), cx); });
@@ -411,13 +430,27 @@ export function row(spec, o) {
   }
 
   function actions() {
-    const at = beside && !pinned ? s.x.end + (spec.end ?? 0) + detailWidth + 4 : actsRight;
-    return div().absolute().right(at).top(mid - s.act / 2).h(s.act).flex().children(acts.map(act => {
+    const at = beside && !pinned ? s.x.end + (spec.end ?? 0) + detailWidth + 4 : actionRight;
+    const buttons = div().absolute().right(at).top(mid - s.act / 2).h(s.act).flex();
+    if (badgeAtEnd) buttons.id(`${id}/actions`);
+    // Only the sliding badge crosses the strip. Start the delay on its first offered draw, not on every redraw.
+    const press = o.actionPress ?? { visibleAt: null, blocked: null };
+    const wait = badgeAtEnd && hovered !== undefined && !forced && moving();
+    if (badgeAtEnd && hovered) press.visibleAt ??= wait ? Date.now() + MS.crossDelay : 0;
+    return buttons.children(acts.map(act => {
       const sure = armed === act.id, name = sure ? act.sure ?? act.name : act.name, on = sure || act.on;
-      const button = div().id(`${id}/act/${act.id}`).relative().size(s.act).flex_none().rounded(s.radius.row).flex().items_center().justify_center()
+      const target = `${id}/act/${act.id}`;
+      const button = div().id(target).relative().size(s.act).flex_none().rounded(s.radius.row).flex().items_center().justify_center()
         .role("button").accessibility_label(name).tooltip(name)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); if (act.sure && o.arm) o.arm(act, cx); else run(cx => act.act(cx), cx); })
+        .on_mouse_down("left", (_e, cx) => {
+          cx.stop_propagation();
+          press.blocked = wait && (!offered || Date.now() < (press.visibleAt ?? Infinity)) ? target : null;
+        })
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          if (press.blocked === target) { press.blocked = null; return; }
+          if (act.sure && o.arm) o.arm(act, cx); else run(cx => act.act(cx), cx);
+        })
         // On a plate of the same colour, the button is hollow instead.
         .hover(e => e.bg(front && zone === "float" ? k.base : p.raised))
         .child(icon(sure ? "check" : act.icon, { size: 15, ink: act.on && !sure ? p.accent : on || front ? p.foreground : p.muted }));

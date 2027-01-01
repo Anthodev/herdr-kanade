@@ -64,10 +64,10 @@ function hourOf({ key, lv, gap, tab, gone, guides }) {
 function ofSpace({ key, space, open, folds, idle }, view) {
   if (!space) throw new Error(key);
   const { rail } = view, name = spaceName(space), where = whereNow(space.folder, space.machine, space.branch), beside = option("branch") === "beside", running = space.tabs.flatMap(tab => tab.shell ? [`${tab.shell.program.name} running`] : []);
-  const count = idle && some(idle.count, "idle agent");
+  const detail = beside && where ? textOf(where, hide) : "", count = idle && some(idle.count, "idle agent");
   const badge = !rail && idle ? { icon: "bot", count: idle.count, name: `${IDLE[idle.action]} ${count}`, act: (/** @type {import("gpui-kit").Context} */ cx) => view.idleTabs(space.id, cx) } : undefined;
   return {
-    key, name, icon: view.iconOf(space.id), head: space.active, quietDetail: true, dimDetail: true, softFront: space.active, ink: space.active ? "front" : "rest", detail: beside && where ? textOf(where, hide) : "", say: beside && where ? line([name, said(where)]) : undefined, open,
+    key, name, icon: view.iconOf(space.id), head: space.active, quietDetail: true, dimDetail: true, softFront: space.active, ink: space.active ? "front" : "rest", detail, say: beside && where ? line([name, said(where)]) : undefined, open,
     badge, title: rail ? line([name, count, ...running]) : line([name, folder(space.folder, space.name), said(where)]),
     act: cx => view.showSpace(space, cx), unfold: folds ? cx => view.fold(key, !open, cx) : undefined, menu: () => spaceMenu(view, space.id),
     acts: rail ? [] : [{ id: "new", icon: "plus", name: "New terminal or agent here", act: cx => view.openNewFor(space.id, cx, key) }, { id: "more", icon: "ellipsis", name: "More", act: cx => view.list.menu(cx, key) }],
@@ -111,13 +111,13 @@ function ofTab(row, view) {
   // Closed on its last hour alone, a tab still shows the sub-agents to come.
   const name = tabName(tab), lead = tab.lead, count = under ? some(under, "sub-agent") : "", age = tab.own ? since(lead?.since) : "";
   const where = whereNow(lead?.cwd, space.machine, lead?.branch), context = said(where);
-  // Track the agent even before the first repository read comes back.
-  const agent = lead?.status && !view.rail, tree = agent && where?.tree?.trim() ? where : null;
+  const canPeek = lead?.status && lead.cwd && !view.rail;
+  const tree = canPeek && where?.tree?.trim() ? where : null;
   // Column chooses which peeks to show once it knows the keyboard stops in this drawing.
   const peek = tree ? peekOf(tree) : undefined;
   return {
     key, name, icon: lead?.program ?? "puzzle", detail: [under && `+${under}`, age].filter(Boolean).join(GAP), say: line([name, count, tree && context]), title: line([name, count, folder(lead?.cwd, space.name), context]), open,
-    peek, onHover: agent ? (inside, cx) => view.hover(key, inside, cx) : undefined,
+    peek, closedPeek: canPeek && !tree ? null : undefined,
     act: cx => view.showTab(tab, cx), unfold: folds ? cx => view.fold(key, open && !tab.helpers.length ? null : !open, cx) : undefined, menu: () => tabMenu(view, tab.id),
     acts: [{ id: "close", icon: "x", name: "Close the tab", act: cx => view.closeTab(tab, cx) }], middle: (/** @type {import("gpui-kit").Context} */ cx) => view.closeTab(tab, cx),
     edit: view.editOf(key, { name: tab.label, named: tab.named }, name), keys: { f2: cx => view.rename(key, cx), delete: cx => view.closeTab(tab, cx) }, ...view.dragOf("tab", tab.id, space.id),

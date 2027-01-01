@@ -66,24 +66,29 @@ test("on hover, the row says when each window resets, compactly and full windows
   // In failure, the kept figure and its age stay under the pointer too, resets or not.
   host([claude(62, 0, { failed: { why: "No answer", since: NOW, at: NOW - 2 * MIN } })], null); [q] = footRows(view()); assert.equal(q.detail, "0% left · 2m ago"); assert.equal(q.hoverDetail, undefined);
 });
-test("the pointer on a quota row is said on the actual enter and exit only, of this view alone, and nothing stale stays", () => {
+test("quota resets use the list's hover state, never another view's or a stale row's", async () => {
+  const { List } = await import("../mods/kanade-side/list.js");
   host([claude(62, 31)], null);
-  const cx = makeCx(), v = view({}, { nav: { inside: true } });
-  let [q] = footRows(v); assert.equal(q.hoverDetail, "5h: 2h · wk: 4d"); assert.equal(q.hoverDetailOn, false); assert.equal(typeof q.onHover, "function");
-  const was = cx.notified; q.onHover(true, cx); assert.equal(cx.notified, was + 1, "one redraw on the enter, so the targets change");
-  assert.equal(footRows(v)[0].hoverDetailOn, true);
-  q.onHover(true, cx); assert.equal(cx.notified, was + 1, "no redraw without an actual change");
-  q.onHover(false, cx); assert.equal(cx.notified, was + 2, "one redraw on the exit"); assert.equal(footRows(v)[0].hoverDetailOn, false);
-  // The pointer gone from the column, or the row gone, leaves nothing stale behind.
-  q.onHover(true, cx); v.nav.inside = false; assert.equal(footRows(v)[0].hoverDetailOn, false, "the pointer left the column");
-  v.nav.inside = true; [q] = footRows(v); q.onHover(true, cx); assert.equal(footRows(v)[0].hoverDetailOn, true);
-  host(null, null); const goneRows = footRows(v); assert.deepEqual(goneRows.map(r => [r.key, r.detail, r.hoverDetail]), [["machine", "", undefined], ["q-claude", "gone", undefined]], "under the pointer its place is kept, saying nothing"); host([claude(62, 31)], null); assert.equal(footRows(v)[0].hoverDetailOn, false, "the row went and came back: at rest until it is entered again");
-  // Another view of the foot has its own hover.
-  const other = view({}, { nav: { inside: true } }); [q] = footRows(v); q.onHover(true, cx);
-  assert.equal(footRows(v)[0].hoverDetailOn, true); assert.equal(footRows(other)[0].hoverDetailOn, false, "per view, no shared state");
-  // No times to say: nothing to hover, and nothing said.
+  const cx = makeCx(), v = view({}, { nav: { inside: true, at: () => null } });
+  const list = new List({ id: "foot" }); list.nav = v.nav;
+  const draw = (l = list) => { l.set(footRows(v)); return l.draw(cx, { width: 272 }); };
+  const resets = (l = list) => byId(draw(l), "foot/q-claude/hover-detail");
+  const hover = inside => byId(draw(), "foot/q-claude/row").on.on_hover(inside, cx);
+  assert.deepEqual(texts(resets()), ["5h: 2h · wk: 4d"]);
+  const was = cx.notified;
+  hover(true); hover(true);
+  assert.equal(cx.notified, was + 1);
+  assert.equal(resets().set.opacity, 1);
+  assert.deepEqual(resets().moves.opacity, { duration: 220, delay: 120, easing: "ease-out" });
+  assert.equal(resets(new List({ id: "foot" })).set.opacity, 0);
+  hover(false); assert.equal(cx.notified, was + 2); assert.equal(resets().set.opacity, 0);
+  hover(true); v.nav.inside = false; assert.equal(resets().set.opacity, 0);
+  v.nav.inside = true; hover(true);
+  host(null, null); assert.equal(resets(), undefined);
+  assert.deepEqual(list.items.map(r => [r.key, r.detail]), [["machine", ""], ["q-claude", "gone"]]);
+  host([claude(62, 31)], null); assert.equal(resets().set.opacity, 0);
   const none = claude(62, 31); none.windows.forEach(w => { w.resets = null; }); host([none], null);
-  const [nq] = footRows(view()); assert.equal(nq.hoverDetail, undefined); assert.equal(nq.hoverDetailOn, undefined); assert.equal(nq.onHover, undefined);
+  assert.equal(resets(), undefined);
 });
 test("past its end, a window's figure is that of the one before: not shown", () => {
   const one = claude(3, 31); one.windows[0].resets = S - 1; host([one], null); assert.deepEqual(said(footRows(view({ "q-claude": true }))).slice(0, 3), [["q-claude", "Claude Code", "Week 31% left", "31/10"], ["q-claude-session", "5 hours", "just reset", ""], ["q-claude-weekly_all", "Week", "full in 4 d", ""]]);

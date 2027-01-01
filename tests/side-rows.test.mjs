@@ -95,12 +95,16 @@ test("a front agent expands down inside its animated row and plate, keeping name
   const hit = root => byId(root, "spaces/t-a/hit"), slot = root => byId(root, "spaces@0/t-a");
   const before = draw();
   assert.equal(el(before).set.h, 30);
-  assert.ok(!texts(el(before)).includes("fix · trial"));
+  const peek = root => byId(root, "spaces/t-a/peek");
+  assert.equal(peek(before).set.opacity, 0);
+  assert.equal(peek(before).set.tooltip, undefined);
   before.on.on_hover(true, cx);
   hover(true);
   const after = draw(), expanded = el(after);
   assert.deepEqual([slot(after).set.top, slot(after).set.h, expanded.set.h, byId(after, "spaces@0/t-b").set.top], [30, 50, 50, 80]);
   assert.equal(slot(after).moves.height, 200);
+  assert.equal(peek(after).set.opacity, 1);
+  assert.deepEqual(peek(after).moves.opacity, { duration: 220, delay: 120, easing: "ease-out" });
   assert.equal(byId(after, "spaces@0/sel1").set.h, 48);
   for (const id of ["spaces/t-a/fold", "spaces/t-a/act/close", "spaces/t-a/hit"]) assert.equal(byId(before, id).set.top, byId(after, id).set.top);
   assert.ok(texts(expanded).includes("a"));
@@ -111,7 +115,12 @@ test("a front agent expands down inside its animated row and plate, keeping name
   assert.ok([...tree(expanded)].some(e => e.set.tooltip === "a, /w/lab, bookmark trial, workspace fix"));
   assert.equal(column.list.wanted, null);
   hover(false);
-  assert.equal(el(draw()).set.h, 30);
+  const left = draw();
+  assert.equal(el(left).set.h, 30);
+  assert.equal(peek(left).set.opacity, 0);
+  assert.deepEqual(peek(left).moves.opacity, { duration: 220, delay: 0, easing: "ease-out" });
+  assert.equal(peek(left).set.tooltip, undefined);
+  assert.equal(hit(left).set.tooltip, hit(before).set.tooltip);
 });
 
 // The button itself is relative; its actions container and the slot position it in the list.
@@ -166,6 +175,35 @@ test("pressing a non-agent below a keyboard peek does not move it before release
   assert.deepEqual(closeAt(down, "b"), closeAt(before, "b"));
   column.list.letGo(true, cx);
   assert.deepEqual(closeAt(draw(), "b"), closeAt(before, "b"));
+});
+
+test("a cold worktree fades in even if the pointer arrives before the repository answer", t => {
+  const { cx, draw, el, next, first, s } = agentColumn(t, { branch: "tooltip" });
+  first.lead.status = null;
+  const peek = root => byId(root, "spaces/t-b/peek"), hit = root => byId(root, "spaces/t-b/hit");
+  const before = draw();
+  assert.equal(byId(before, "spaces/t-a/peek"), undefined, "a plain terminal has no layer");
+  assert.equal(byId(before, "spaces/s-s/peek"), undefined);
+  before.on.on_hover(true, cx);
+  el(draw(), "b").on.on_hover(true, cx);
+  const waiting = draw();
+  for (const root of [before, waiting]) {
+    assert.equal(el(root, "b").set.h, 30);
+    assert.equal(peek(root).set.opacity, 0);
+    assert.deepEqual(peek(root).kids, []);
+    assert.equal(peek(root).set.tooltip, undefined);
+    assert.equal(hit(root).set.tooltip, "b, /w/next, branch main");
+  }
+  const get = places.get.bind(places);
+  t.mock.method(places, "get", (dir, on) => dir === next.lead.cwd && on === s.machine
+    ? { vcs: "git", word: "branch", text: "cached", tree: "topic" } : get(dir, on));
+  const open = draw();
+  assert.equal(el(open, "b").set.h, 50);
+  assert.equal(peek(open).set.opacity, 1);
+  assert.deepEqual(peek(open).moves.opacity, { duration: 220, delay: 120, easing: "ease-out" });
+  assert.ok(texts(peek(open)).includes("topic · main"));
+  assert.equal(hit(open).set.tooltip, undefined);
+  assert.match(peek(open).set.tooltip, /topic/);
 });
 
 test("a late peek follows keyboard navigation even with the pointer parked in the column", t => {
@@ -251,9 +289,35 @@ test("helpers and quick shells never borrow the lead's context; the hour and its
     column.nav.focus(key);
     const child = byId(draw(), `spaces/${key}/row`);
     assert.equal(child.set.h, 30);
-    assert.equal(child.on.on_hover, undefined);
+    assert.equal(byId(child, `spaces/${key}/peek`), undefined, "actions can fade, but only an agent peeks");
     assert.deepEqual(column.inSight(), []);
   }
+});
+
+test("renaming a neighbour keeps the close offer live without expanding the agent or replacing the input", t => {
+  const { cx, column, draw, el, hover } = agentColumn(t);
+  draw().on.on_hover(true, cx);
+  column.rename("t-b", cx);
+  byId(draw(), "spaces/t-b/begin0").on.on_size_change({}, cx);
+  const { fields } = column, { state } = fields.field;
+  fields.set("spaces/t-b", "draft");
+  state.set_selected_range({ start: 2, end: 4 });
+  const before = draw();
+  assert.equal(el(before, "b").on.on_hover, undefined);
+  hover(true);
+  for (const root of [draw(), draw()]) {
+    const offer = byId(root, "spaces/t-a/b");
+    assert.equal(offer.set.opacity, 1);
+    assert.ok(byId(offer, "spaces/t-a/act/close"));
+    assert.deepEqual(closeAt(root, "a"), closeAt(before, "a"));
+    assert.equal(byId(root, "spaces/t-a/peek").set.opacity, 0);
+    assert.equal(el(root).set.h, 30);
+  }
+  hover(false);
+  assert.equal(byId(draw(), "spaces/t-a/b").set.opacity, 0);
+  assert.equal(fields.field.state, state);
+  assert.equal(fields.value("spaces/t-b"), "draft");
+  assert.deepEqual(state.selected_range(), { start: 2, end: 4 });
 });
 
 test("late leave from a neighbour cannot close the next agent; no expansion while editing or dragging", t => {
@@ -405,6 +469,34 @@ test("open on the tab row is its hour drawn: by itself, by hand, folded, and nev
   assert.deepEqual([rows.map(row => row.key), tabItemOf(rows).item.open, hours(rows)], [["s-s1", "t-t1", "h-h1"], true, []]);
   rows = rowsOf(mk([aid("h1", "idle")], false), { open: { "t-t1": true } });
   assert.deepEqual([rows.map(row => row.key), hours(rows)], [["s-s1", "t-t1", "h-h1"], []]);
+});
+
+test("the idle badge follows row entry and exit, keyboard focus and the column leaving, only without a visible branch", t => {
+  const { cx, column, draw, s } = agentColumn(t, { branch: "tooltip" });
+  s.branch = "main";
+  const header = () => byId(draw(), "spaces/s-s/row");
+  const face = () => byId(header(), "spaces/s-s/badge/face");
+  draw().on.on_hover(true, cx);
+  const rest = face().set.left, hover = header().on.on_hover;
+  assert.ok(rest > 0);
+  const before = cx.notified;
+  hover(true, cx); hover(true, cx);
+  assert.equal(cx.notified, before + 1, "only the change of target redraws");
+  assert.equal(face().set.left, 0);
+  hover(false, cx);
+  assert.equal(face().set.left, rest);
+  assert.equal(face().moves.left.delay, 220);
+  hover(true, cx);
+  assert.equal(face().set.left, 0);
+  assert.equal(face().moves.left, 200, "re-entry overrides the delayed return immediately");
+  draw().on.on_hover(false, cx);
+  assert.equal(face().set.left, rest, "even if the row missed its leave");
+  column.nav.focus("s-s");
+  assert.equal(face().set.left, 0, "the ring also clears the actions");
+  h.options.branch = "beside";
+  assert.equal(face(), undefined);
+  assert.equal(typeof header().on.on_hover, "function", "the static badge stays put but the actions still fade");
+  assert.ok(byId(header(), "spaces/s-s/badge"));
 });
 
 test("the idle badge, I and the menu toggle just idle tabs, without selecting or changing a saved fold", t => {

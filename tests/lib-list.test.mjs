@@ -158,6 +158,115 @@ test("a full row: every target is 24 px or more, in both densities, and hovering
   }
 });
 
+test("one real hover change redraws once: details, actions and chevrons fade on the same fixed layers", () => {
+  const calls = [], acts = [{ id: "x", name: "Close", icon: "x", act: () => calls.push("x") }];
+  const { cx, draw } = setup([{ key: "a", name: "A", icon: "bot", detail: "12 min", acts, unfold() {} },
+    { key: "b", name: "B", aside: true, detail: "On", acts }, { key: "pin", name: "Pinned", acts, pin: true }, ...items("plain")]);
+  const root = draw(), enter = key => byId(root, `l/${key}/row`).on.on_hover;
+  assert.equal(enter("pin"), undefined); assert.equal(enter("plain"), undefined);
+  root.on.on_hover(true, cx);
+  const was = cx.notified, timers = host.timers.length;
+  for (let i = 0; i < 50; i++) enter("a")(true, cx);
+  const over = draw();
+  byId(over, "l/a/row").on.on_hover(true, cx);
+  assert.equal(cx.notified, was + 1, "same target after a redraw");
+  assert.equal(byId(over, "l/a/hit").on.on_mouse_move, undefined);
+  const check = (el, key, on) => {
+    for (const [layer, show] of [["a", !on], ["b", on]]) {
+      const node = byId(el, `l/${key}/${layer}`);
+      assert.equal(node.hovered, null);
+      assert.equal(node.set.opacity, Number(show));
+      assert.deepEqual(node.moves.opacity, { duration: 220, delay: show ? 120 : 0, easing: "ease-out" });
+    }
+  };
+  check(root, "a", false); check(over, "a", true);
+  assert.deepEqual(byId(root, "l/a/act/x").set, byId(over, "l/a/act/x").set);
+  byId(over, "l/a/act/x").on.on_click({}, cx); assert.deepEqual(calls, ["x"]);
+  assert.equal(cx.notified, was + 1);
+  enter("b")(true, cx); enter("a")(false, cx);
+  const next = draw(); check(next, "a", false); check(next, "b", true);
+  enter("b")(false, cx); enter("b")(false, cx);
+  check(draw(), "b", false);
+  assert.equal(cx.notified, was + 3);
+  assert.equal(host.timers.length, timers);
+  assert.ok([...tree(next)].every(e => !e.moves.loop));
+});
+
+test("a press through the sliding badge cannot click an action after its delay, even across draws", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 10_000 });
+  const calls = [], acts = ["new", "more"].map(id => ({ id, icon: "plus", name: id, act: () => calls.push(id) }));
+  const badge = { icon: "bot", name: "Idle", count: 2, act: assert.fail };
+  const space = { key: "s", name: "Space", acts, badge, act: assert.fail };
+  const { cx, nav, draw } = setup([space]);
+  const hover = inside => byId(draw(), "l/s/row").on.on_hover(inside, cx);
+  const button = id => byId(draw(), `l/s/act/${id}`).on;
+  const down = id => button(id)["on_mouse_down:left"]({ button: "left" }, cx);
+  const click = id => button(id).on_click({}, cx);
+  draw().on.on_hover(true, cx);
+  const timers = host.timers.length;
+  for (const id of ["new", "more"]) {
+    hover(true);
+    draw();
+    t.mock.timers.tick(119);
+    hover(true);
+    const before = cx.notified;
+    down(id);
+    t.mock.timers.tick(2); // Already visible at release, without a second 120 ms wait after the duplicate hover.
+    click(id);
+    assert.deepEqual(calls, []);
+    assert.equal(cx.notified, before);
+    down(id); click(id);
+    assert.deepEqual(calls.splice(0), [id]);
+    hover(false);
+  }
+  down("more"); hover(true); draw(); t.mock.timers.tick(350); click("more");
+  assert.deepEqual(calls, [], "a press on the resting badge before the hover redraw");
+  assert.equal(host.timers.length, timers);
+  hover(false); hover(true);
+  nav.focus("s");
+  down("new"); click("new");
+  nav.keyboard = false; host.options.motion = false;
+  hover(false); hover(true);
+  down("more"); click("more");
+  host.options.motion = true; space.detail = "main";
+  hover(false); hover(true);
+  down("new"); click("new");
+  assert.deepEqual(calls, ["new", "more", "new"], "ring, Motion off and a stationary badge need no wait");
+});
+
+test("no stale reveal after a rail, drag, far slot, removal, or missed leave; keyboard and Motion off are immediate", () => {
+  const rows = items("a", "b").map(item => ({ ...item, unfold() {}, detail: "left", hoverDetail: "reset" }));
+  const { cx, nav, list, draw } = setup(() => rows);
+  draw().on.on_hover(true, cx);
+  const at = root => byId(root, "l/a/row"), detail = root => byId(root, "l/a/hover-detail");
+  for (const opts of [{ rail: true }, { view: { top: 500, height: 100 } }, { drag: true }]) {
+    const hover = at(draw()).on.on_hover;
+    hover(true, cx); assert.equal(detail(draw()).set.opacity, 1);
+    if (opts.drag) list.hand = { key: "b", on: true, y: 30 };
+    const muted = list.draw(cx, { width: 272, ...opts });
+    assert.equal(at(muted).on.on_hover, undefined);
+    const n = cx.notified;
+    hover(true, cx); assert.equal(cx.notified, n);
+    list.hand = null;
+    assert.equal(detail(draw()).set.opacity, 0);
+  }
+  at(draw()).on.on_hover(true, cx);
+  const a = rows.shift();
+  assert.equal(at(draw()).on.on_hover, undefined);
+  rows.unshift(a); assert.equal(detail(draw()).set.opacity, 0);
+  at(draw()).on.on_hover(true, cx);
+  draw().on.on_hover(false, cx); assert.equal(detail(draw()).set.opacity, 0);
+  nav.focus("a");
+  const ring = draw();
+  assert.equal(detail(ring).set.opacity, 1); assert.equal(detail(ring).moves.opacity, undefined);
+  assert.equal(byId(ring, "l/a/b").moves.opacity, undefined);
+  host.options.motion = false;
+  nav.keyboard = false; ring.on.on_hover(true, cx); at(draw()).on.on_hover(true, cx);
+  const still = draw();
+  assert.equal(detail(still).set.opacity, 1);
+  assert.ok([...tree(still)].every(e => !Object.keys(e.moves).length));
+});
+
 test("only what works and is in sight breathes, and nothing does without motion", () => {
   const rows = Array.from({ length: 60 }, (_, i) => ({ key: `k${i}`, name: "x", state: "working" })), { draw } = setup(rows), loops = root => [...tree(root)].filter(e => e.moves.loop).length;
   assert.equal(loops(draw()), 21); host.options = { motion: false };

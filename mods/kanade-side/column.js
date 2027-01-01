@@ -63,8 +63,7 @@ export class Column {
     /** The row being written. @type {string | null} */ this.editing = null; this.byMouse = false;
     /** An order asked for, before Herdr has it. @type {{ kind: "space" | "tab", group: string, ids: string[], until: number } | null} */ this.order = null;
     /** @type {string | null} */ this.lifted = null;
-    /** Agent under the pointer, and the visible keyboard ring. @type {string | null} */ this.hovered = null;
-    /** @type {string | null} */ this.ring = null;
+    /** The visible keyboard ring. @type {string | null} */ this.ring = null;
     /** Pointer in the scrolling viewport; blank lines held above it, by tab. @type {number | null} */ this.pointerY = null;
     /** @type {Set<string>} */ this.gaps = new Set();
     /** The current row as last drawn. @type {{ front: string, seen: boolean, offset: number }} */ this.was = { front: "", seen: false, offset: 0 };
@@ -106,9 +105,9 @@ export class Column {
     this.settle(world, cx);
     this.rows = this.arrange(world);
     const items = this.rows.map(row => itemOf(row, this)), at = nav.at(list, items);
-    const quiet = rail || list.hand?.on || this.editing;
-    this.ring = !quiet && at?.ring ? at.key : null;
-    if (quiet || !nav.inside) this.hovered = this.pointerY = null;
+    const quiet = rail || list.hand?.on;
+    this.ring = !quiet && !this.editing && at?.ring ? at.key : null;
+    if (quiet || !nav.inside) { list.hovered = null; this.pointerY = null; }
     const before = this.ring && list.slots.get(this.ring)?.h;
     this.peeks(items);
     list.set(items);
@@ -161,7 +160,7 @@ export class Column {
   track({ local_position }, cx) {
     const { list } = this, z = zoom(), x = local_position.x / z, y = local_position.y / z;
     this.pointerY = x >= 0 && x < list.width && y >= 0 && y < (list.view?.height ?? 0) ? y : null;
-    if (this.pointerY === null && this.hovered) this.hover(this.hovered, false, cx);
+    if (this.pointerY === null && list.hovered) { list.hover(list.hovered, false, cx); return; }
     for (const key of this.gaps) {
       const slot = list.slots.get(key);
       if (!slot || this.pointerY === null || y + list.offset < slot.y + slot.h) { cx.notify(); break; }
@@ -171,14 +170,18 @@ export class Column {
   /** Collapse the old peek immediately, but leave its space above the pointer. Add the gap
    * before the following item so neither row's name or actions are recentered. @param {Item[]} items */
   peeks(items) {
-    const { list, hovered, ring, pointerY, gaps, nav } = this, s = sizes();
+    const { list, ring, pointerY, gaps, nav } = this, { hovered } = list, s = sizes();
     const pointed = list.hand?.key ?? hovered;
     const y = pointerY !== null ? pointerY + list.offset : pointed ? list.slots.get(pointed)?.y : undefined;
     const hold = nav.inside && !list.hand?.on && !(nav.keyboard && list.wanted);
     this.gaps = new Set();
     items.forEach((item, i) => {
       if (isBlock(item)) return;
-      if (item.key !== hovered && item.key !== ring) item.peek = undefined;
+      // While renaming, neighbouring rows still offer their actions but must not expand.
+      if (item.peek && (this.editing || (item.key !== hovered && item.key !== ring))) {
+        item.closedPeek = item.peek;
+        item.peek = undefined;
+      }
       const next = items[i + 1];
       if (!hold || item.peek || !next || y === undefined) return;
       const old = list.slots.get(item.key);
@@ -186,14 +189,6 @@ export class Column {
       this.gaps.add(item.key);
       next.gap = (next.gap ?? 0) + s.line;
     });
-  }
-
-  /** A late leave from the previous row must not close the new one. @param {string} key @param {boolean} inside @param {Context} cx */
-  hover(key, inside, cx) {
-    if (inside && (this.list.hand?.on || this.editing)) return;
-    if (inside === (this.hovered === key)) return;
-    this.hovered = inside ? key : null;
-    cx.notify();
   }
 
   /** Folders shown beside names, in pointer tooltips, or under a focused agent. @returns {import("./repo.js").Place[]} */

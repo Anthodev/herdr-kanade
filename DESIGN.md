@@ -116,7 +116,7 @@ Application aux zones (mêmes éléments, mêmes gestes) :
 ### Actions d'une ligne
 
 - **Trois actions au plus**, à droite, à la place du détail : elles
-  apparaissent par fondu au survol ou au focus visible, et leur place est
+  apparaissent en fondu au survol, immédiatement au focus, et leur place est
   réservée en permanence pour que rien ne bouge ni ne se retronque.
 - Les mêmes actions sont toujours dans le menu contextuel (clic droit, touche
   Menu, `Maj`+`F10`). Le survol est un raccourci, jamais le seul accès.
@@ -366,7 +366,7 @@ barré.
 - **Rappels** : une échéance avec heure prévient une seule fois à l'heure
   dite ; plusieurs rappels manqués tiennent en une seule notification. Une date
   sans heure ne prévient jamais.
-- **Mouvement** : glissement 200 ms, fondu 150 ms, easing
+- **Mouvement** : glissement 200 ms, fondu simple 150 ms, easing
   `cubic-bezier(.33, 0, .2, 1)` ; trait 240 ms, remplissage de jauge 600 ms.
   Seules `opacity`, `width`, `height`, `left` et `top` bougent. Le réglage
   « Motion » de l'application et `prefers-reduced-motion` coupent toute
@@ -442,10 +442,16 @@ barré.
   traits visibles respirent, car la boucle redessine le mod entier. Le
   réglage « Motion » coupe aussi cette boucle. La préférence système de
   mouvement réduit dépend du moteur ; le mod ne peut pas la lire directement.
-- **Changements immédiats.** Ouvrir ou replier une colonne sans animation
-  évite de redimensionner chaque terminal à chaque image. Au survol,
-  échanger icône et chevron, détail et actions sans fondu pour ne pas
-  redessiner toute la liste à chaque passage.
+- **Survol.** Informations, chevrons et boutons reprennent le fondu de
+  Quotas : sortie de 220 ms, entrée de 220 ms après 120 ms, dans les deux
+  sens. Un seul rendu par entrée ou sortie réelle, jamais par mouvement.
+  Sans branche affichée, le badge au repos est à droite. Au survol, il
+  glisse en 200 ms à gauche de + et … ; il attend la fin du fondu de sortie
+  des boutons (220 ms) avant de revenir en 200 ms. Les cibles restent fixes.
+  Au clavier ou sans « Motion », le changement est immédiat. Pendant un
+  renommage, les autres lignes gardent leurs actions sans se déplier.
+- **Colonnes.** Les ouvrir ou les replier sans animation évite de
+  redimensionner chaque terminal à chaque image.
 
 ### Pages de droite
 
@@ -518,7 +524,8 @@ entre les deux pages, en deçà de la cible minimale de 24 px.
 - [ ] Toute action destructive s'annule ou demande un second appui.
 - [ ] Une saisie en cours survit à un nouveau rendu.
 - [ ] Vérifié en densité normale et compacte, aucune cible sous 24 px.
-- [ ] Mouvement borné à 150–240 ms (600 ms pour un remplissage), coupé par
-      le réglage Motion et par `prefers-reduced-motion`.
+- [ ] Glissement de 200 ms, fondu croisé de 340 ms, retour du badge en
+      420 ms (attente comprise), remplissage de 600 ms ; le réglage Motion
+      et `prefers-reduced-motion` coupent le mouvement.
 - [ ] Rien n'est animé hors `opacity`, `width`, `height`, `left`, `top` ;
       les deux thèmes gardent le même agencement au pixel près.

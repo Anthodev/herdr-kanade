@@ -5,6 +5,7 @@
 ### Features
 
 - feat(files): open HTML in the browser from Files, Quick Look and the editor
+- feat(motion): unify hover fades and slide idle agent counts beside aligned actions
 
 ### Fixes
 

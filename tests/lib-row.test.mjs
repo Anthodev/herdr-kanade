@@ -1,4 +1,4 @@
-// A row (`lib/row.js`): what it says at rest, and what it offers under the pointer (`hoverDetail`), without a redraw.
+// A row: fixed targets at rest and under the pointer. List drives the actual enter and exit.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { byId, host, makeCx, texts, tree } from "./lib-stubs.mjs";
@@ -27,8 +27,8 @@ test("the hover detail crossfades with the detail at rest on explicit targets, i
   assert.deepEqual(byId(entered, "q/hover-detail").moves.opacity, CROSS_IN, "entered: the incoming layer waits 120 ms, then fades 220 ms ease-out");
   assert.deepEqual(byId(entered, "q/detail").moves.opacity, CROSS_OUT, "entered: the outgoing layer goes at once, 220 ms ease-out");
   assert.equal(rest.moves.loop, undefined); assert.equal(under.moves.loop, undefined);
-  assert.equal(base.hovered.set.opacity, 0); assert.equal(offer.hovered.set.opacity, 1);
-  assert.equal(base.moves.opacity, undefined); assert.equal(offer.moves.opacity, undefined, "the chevron swap itself stays instant, as before");
+  assert.deepEqual(base.moves.opacity, CROSS_IN); assert.deepEqual(offer.moves.opacity, CROSS_OUT);
+  assert.deepEqual(byId(entered, "q/b").moves.opacity, CROSS_IN, "the chevron follows the resets");
   assert.ok(texts(under).includes("5h: 1h30 · wk: 2d4h"), "the offer says the resets");
   assert.ok(!texts(rest).includes("5h: 1h30 · wk: 2d4h"));
   assert.equal(texts(el).filter(t => t === "5h: 1h30 · wk: 2d4h").length, 1);
@@ -120,11 +120,11 @@ test("the keyboard sees the hover detail too; while a row is dragged, it doesn't
   const ring = at(spec, "r", { ring: true });
   assert.equal(byId(ring, "r/detail").set.opacity, 0); assert.equal(byId(ring, "r/hover-detail").set.opacity, 1, "as for the actions, the ring forces the offer");
   assert.ok(texts(byId(ring, "r/hover-detail")).includes("5h: 1h30"));
-  assert.equal(byId(ring, "r/hover-detail").moves.opacity, MS.fade, "forced by the ring: the plain fade stands; the 340 ms crossfade is only for the explicit hoverDetailOn pointer");
-  assert.equal(byId(ring, "r/detail").moves.opacity, MS.fade, "forced by the ring: plain fade on the outgoing leg too");
+  assert.equal(byId(ring, "r/hover-detail").moves.opacity, undefined, "keyboard offers are immediate");
+  assert.equal(byId(ring, "r/detail").moves.opacity, undefined);
   const quiet = at(spec, "d", { quiet: true });
   assert.equal(byId(quiet, "d/hover-detail"), undefined); assert.ok(!texts(quiet).includes("5h: 1h30"), "no offer while something is dragged");
-  assert.equal(byId(quiet, "d/detail").moves.opacity, MS.fade, "quiet: the plain fade stands, no crossfade");
+  assert.equal(byId(quiet, "d/detail").moves.opacity, undefined, "quiet: no crossfade");
   assert.ok(texts(quiet).includes("62% left"));
 });
 
@@ -150,7 +150,7 @@ test("with Motion off the two details swap at once on their explicit targets, at
   assert.ok(texts(quiet).includes("62% left")); assert.ok(!texts(quiet).includes("5h: 1h30"));
   const legacy = at({ key: "q", name: "Claude Code", detail: "62% left", hoverDetail: "5h: 1h30", act() {} }, "l");
   assert.equal(byId(legacy, "l/hover-detail").hovered.set.opacity, 1, "without a caller saying hoverDetailOn, the native hover swap stands");
-  assert.deepEqual([byId(legacy, "l/detail").moves.opacity, byId(legacy, "l/hover-detail").moves.opacity], [MS.fade, MS.fade], "without hoverDetailOn: no crossfade on either layer");
+  assert.deepEqual([byId(legacy, "l/detail").moves.opacity, byId(legacy, "l/hover-detail").moves.opacity], [undefined, undefined], "standalone native hover never transitions");
 });
 
 test("actions under the pointer still win over a hover detail", () => {
@@ -564,43 +564,75 @@ test("a short branch: the badge leaves just enough room for both actions", () =>
   }
 });
 
-test("no branch: the badge stands at the right edge, immobile, outside both layers, and + and … stand 8px to its left — at hover and on the ring alike", () => {
+test("no branch: robot and count slide together from the right margin and back; badge and action targets never move or overlap", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 10_000 });
   for (const density of ["normal", "compact"]) {
-    const s = sizesOf(density), opts = { s, width: 272 };
-    const spec = { ...SPACE, detail: "" };
-    const el = dimAt(spec, opts), ring = dimAt(spec, { ...opts, ring: true });
-    const badge = byId(el, "x/badge"), ringBadge = byId(ring, "x/badge");
-    assert.ok(badge && ringBadge, "the badge is drawn without a branch to precede");
-    assert.equal(badge.set.right, s.x.end, "at rest its right edge is where a detail would end: the optical margin, not the actions strip");
-    assert.ok(el.kids.includes(badge) && ring.kids.includes(ringBadge), "outside both hover layers");
-    assert.equal(ringBadge.set.right, badge.set.right, "immobile on the ring");
-    assert.equal(badge.hovered.set.opacity, undefined, "never faded by the hover swap: it stays clickable under the pointer");
-    for (const layer of [byId(el, "x/b"), byId(ring, "x/b")]) {
-      const strip = layer.kids.find(k => k.kids?.includes(byId(layer, "x/act/new")));
-      assert.ok(byId(layer, "x/act/new") && byId(layer, "x/act/more"), "+ and … are still offered");
-      assert.deepEqual(strip.kids.map(k => k.set.id), ["x/act/new", "x/act/more"]);
-      assert.equal(strip.set.right, badge.set.right + badge.set.w + 8, "the actions stand to the left of the badge, 8px clear of it: no collision");
-      assert.equal(strip.set.top, badge.set.top, "on the badge's own line");
+    const s = sizesOf(density), opts = { s, width: 272 }, cx = makeCx(), called = [];
+    const acts = SPACE.acts.map(a => ({ ...a, act: c => called.push([a.id, c]) }));
+    const draw = (hovered, ring = false) => dimAt({ ...SPACE, detail: "", acts, badge: { ...SPACE.badge, hovered, act: c => called.push(["badge", c]) } },
+      { ...opts, ring, press: assert.fail, run: (f, c) => { called.push("run"); f(c); } });
+    const short = dimAt({ ...SPACE, detail: "a" }, opts);
+    for (const [el, offered, ring] of [[draw(false), false], [draw(true), true], [draw(false), false], [draw(false, true), true, true]]) {
+      const badge = byId(el, "x/badge"), face = byId(badge, "x/badge/face"), offer = byId(el, "x/b");
+      const strip = offer.kids.find(k => k.kids?.includes(byId(offer, "x/act/new")));
+      assert.deepEqual(texts(el).filter(t => t === "12"), ["12"], "one count, not a copy on each layer");
+      assert.ok(el.kids.includes(badge) && face);
+      assert.deepEqual(texts(face), ["12"]); assert.ok(svgsOf(face)[0].path.endsWith("/bot.svg"));
+      assert.deepEqual(face.on, {}, "the moving drawing never takes a click");
+      assert.equal(face.set.left, offered ? 0 : badge.set.right - s.x.end, "at rest its right edge is the detail margin");
+      const back = { duration: MS.slide, delay: MS.cross, easing: "ease-out" };
+      assert.deepEqual(face.moves, ring ? {} : { left: offered ? MS.slide : back }, "return only after the actions fade; keyboard focus is immediate");
+      assert.deepEqual([face.set.w, face.set.h], [badge.set.w, badge.set.h]);
+      assert.equal(badge.set.right, byId(short, "x/badge").set.right, "the target stands where a short branch puts it");
+      assert.equal(badge.set.right, strip.set.right + 2 * s.act);
+      assert.equal(strip.set.right, 14); assert.equal(strip.set.top, badge.set.top);
+      assert.deepEqual(strip.kids.map(k => [k.set.id, k.set.size]), [["x/act/new", s.act], ["x/act/more", s.act]]);
+      assert.equal(offer.set.opacity, offered ? 1 : 0);
+      assert.equal(strip.set.opacity, undefined, "no child opacity cuts the parent fade short");
+      assert.deepEqual(offer.moves.opacity, ring ? undefined : offered ? CROSS_IN : CROSS_OUT);
+      assert.deepEqual(strip.moves, {}, "only the offer layer fades");
+      assert.ok(el.kids.some(k => k.set.right === badge.set.right + badge.set.w + 8 && texts(k).includes(SPACE.name)), "the name never grows into the track");
+      for (const button of [badge, ...strip.kids]) {
+        assert.deepEqual(button.moves, {});
+        assert.equal(button.set.role, "button");
+        button.on["on_mouse_down:left"]({}, cx); button.on.on_click({}, cx);
+      }
+      const expected = ["run", ["badge", cx]];
+      if (ring) expected.push("run", ["new", cx], "run", ["more", cx]);
+      assert.deepEqual(called.splice(0), expected, "only the ring makes the actions immediately clickable");
     }
-    assert.equal(byId(ring, "x/a").set.opacity, 0); assert.equal(byId(ring, "x/b").set.opacity, 1, "the ring forces the offer, actions left of the unmoved badge");
-    assert.ok(el.kids.some(k => k.set.right === badge.set.right + badge.set.w + 8 + 2 * s.act + 8 && texts(k).includes(spec.name)), "the name stops 8px before the actions");
-    assert.deepEqual(texts(byId(el, "x/a")), []); assert.deepEqual(texts(byId(el, "x/b")), []);
+    assert.equal(cx.stopped, 24);
   }
 });
 
-test("no branch, a long name: the name is cut before the actions and given whole in the tooltip; too narrow, the badge is dropped and the actions keep their right inset", () => {
-  const name = "a-very-long-workspace-name", spec = { ...SPACE, name, detail: "" };
+test("no branch: dragging suppresses the offer and Motion off changes both targets immediately, including keyboard focus", () => {
+  const spec = { ...SPACE, detail: "", badge: { ...SPACE.badge, hovered: true } }, s = sizesOf("normal");
+  const quiet = dimAt(spec, { quiet: true });
+  assert.equal(byId(quiet, "x/badge/face").set.left, 14 + 2 * s.act - s.x.end);
+  assert.equal(byId(quiet, "x/b"), undefined);
+  host.options = { motion: false };
+  try {
+    for (const [hovered, ring] of [[false, false], [true, false], [false, true]]) {
+      const el = dimAt({ ...spec, badge: { ...spec.badge, hovered } }, { ring });
+      const face = byId(el, "x/badge/face"), offer = byId(el, "x/b");
+      assert.equal(face.set.left, hovered || ring ? 0 : 14 + 2 * s.act - s.x.end);
+      assert.equal(offer.set.opacity, hovered || ring ? 1 : 0);
+      assert.deepEqual(face.moves, {}); assert.deepEqual(offer.moves, {});
+    }
+  } finally { host.options = {}; }
+});
+
+test("no branch, a long name: the name is cut before the shifted badge and given whole in the tooltip; too narrow, the badge is dropped and the actions keep their right inset", () => {
+  const name = "a-very-long-workspace-name", spec = { ...SPACE, name, detail: "" }, s = sizesOf("normal");
   const el = dimAt(spec, { width: 272 }), badge = byId(el, "x/badge");
-  assert.ok(badge); assert.equal(badge.set.right, 20);
-  assert.equal(byId(el, "x/hit").set.tooltip, name, "what the actions and badge crowd out is said whole");
-  // At 180px the shifted strip (20 + badge + 8 + actions + 8) leaves less than a small name's room: the badge goes, the name keeps its width.
-  const narrow = dimAt({ ...SPACE, detail: "" }, { width: 180 });
+  assert.ok(el.kids.some(k => k.set.right === badge.set.right + badge.set.w + 8 && texts(k).includes(name)), "the name stops 8px before the shifted badge");
+  assert.equal(byId(el, "x/hit").set.tooltip, name, "what the shifted badge crowds out is said whole");
+  const narrow = dimAt({ ...SPACE, detail: "" }, { width: 46 + 14 + 2 * s.act + badge.set.w + 8 + s.small - 1 });
   assert.equal(byId(narrow, "x/badge"), undefined, "no room for the name beside badge and actions");
   const strip = byId(narrow, "x/b").kids.find(k => k.kids?.includes(byId(byId(narrow, "x/b"), "x/act/new")));
   assert.equal(strip.set.right, 14, "without the badge the actions stand at their ordinary right inset");
   assert.equal(byId(narrow, "x/hit").set.tooltip, undefined, "the short name is not cut");
 });
-
 test("a long branch shares the action strip, leaving room for the badge and name on a narrow row", () => {
   const name = "a-very-long-workspace-name", spec = { ...SPACE, name, detail: "a-very-long-branch-name" };
   const small = dimAt(spec, { width: 200 }), large = dimAt({ ...spec, badge: { ...SPACE.badge, count: 123 } }, { width: 200 });
