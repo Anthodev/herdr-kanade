@@ -22,12 +22,12 @@ function disk(files = {}, cut = Infinity) {
     list: async path => [...new Set(Object.keys(io.files).filter(file => file.startsWith(`${path}/`)).map(file => file.slice(path.length + 1).split("/")[0]))] };
   return io;
 }
-const shipped = { [`${home}/mods/kanade-core/themes/kanade-mocha.json`]: theme("mocha"), [`${home}/mods/kanade-core/themes/kanade-dark.json`]: theme("dark") };
+const shipped = Object.fromEntries(["mocha", "dark", "mocha-glass", "dark-glass"].map(name => [`${home}/mods/kanade-core/themes/kanade-${name}.json`, theme(name)]));
 const there = ["core", "files", "machine", "notes", "pane", "quick", "quota", "sessions", "side", "strip", "subagent", "update"].map(id => `kanade-${id}`);
 const make = (o = {}) => now => compose(baseLayout(), { theme: "kanade-mocha", themes: ["kanade-mocha"], fonts: {}, off: [], right: ["files", "sessions"], there, lower: [], active: {}, now, ...o });
 
 test("themes: put there, brought up to date, an edited one left alone", async () => {
-  const io = disk(shipped); assert.deepEqual(await settleThemes(io, home), ["kanade-mocha", "kanade-dark"]); assert.equal(io.files[`${home}/themes/kanade-mocha.json`], theme("mocha"));
+  const io = disk(shipped); assert.deepEqual(await settleThemes(io, home), ["kanade-mocha", "kanade-dark", "kanade-mocha-glass", "kanade-dark-glass"]); assert.equal(io.files[`${home}/themes/kanade-mocha.json`], theme("mocha"));
   const count = io.wrote.length; assert.deepEqual(await settleThemes(io, home), []); assert.equal(io.wrote.length, count, "nothing new, nothing written");
   io.files[`${home}/mods/kanade-core/themes/kanade-mocha.json`] = "next"; io.files[`${home}/mods/kanade-core/themes/kanade-dark.json`] = "next"; io.files[`${home}/themes/kanade-dark.json`] = "mine";
   assert.deepEqual(await settleThemes(io, home), ["kanade-mocha"]); assert.equal(io.files[`${home}/themes/kanade-dark.json`], "mine");
@@ -80,7 +80,7 @@ test("a discovered overlay: metadata kept, off until chosen, then a page of the 
 
 /** A window that does what it is asked, as Herdr would. */
 function stage(o = {}) {
-  const layout = make()(null), follow = new Follow(); let clock = 1000;
+  const layout = o.layout ?? make()(null), follow = new Follow(); let clock = 1000;
   const now = { layout, space: "a", right: { right: { v: 1, open: true, page: {}, low: {} }, on: ["files", "sessions"], follow: "space" }, side: readSide(null), foldTo: "icons", wide: false, mac: false, ...o };
   const apply = out => { if (out.right) now.right = { ...now.right, right: out.right }; if (out.side) now.side = out.side;
     for (const [name, { id, px, stack, child }] of out.runs) { if (name === "layout.show" || name === "layout.hide") find(layout, id).hidden = name === "layout.hide"; else if (name === "layout.resize") find(layout, id).size = { px }; else find(layout, stack).active = child; } };
@@ -98,6 +98,22 @@ test("folded: a rail, or nothing and a margin; its width comes back", () => {
   s.now.side = { ...s.now.side, folded: false }; s.rest(); assert.deepEqual(s.side(), [false, 330]);
   s.at("sidebar").size.px = 60; s.rest(); assert.equal(s.now.side.folded, true, "dragged to the rail");
   assert.equal(stage({ mac: true, side: { v: 1, folded: true, width: null } }).rest().side()[1], 84);
+});
+test("Glass replaces closed-column margins with split margins, never adding both", () => {
+  const layout = make({ glass: true, themes: ["kanade-mocha-glass"] })(null);
+  const s = stage({ layout, glassSplit: false, foldTo: "nothing" });
+  const margins = () => ["work-left", "work-right", "kanade-work-top", "kanade-work-bottom"].filter(id => !s.at(id).hidden);
+  s.at("work-left").hidden = false; // Saved Show from the opaque layout.
+  s.now.side.folded = true; s.now.right.right.open = false;
+  s.rest(); assert.deepEqual(margins(), []);
+  s.now.glassSplit = true;
+  s.rest(); assert.equal(margins().length, 4);
+  s.now.side.folded = false; s.now.right.right.open = true;
+  s.rest(); assert.equal(margins().length, 4);
+  s.now.glassSplit = false; s.look();
+  s.at("right").hidden = true; s.look(10);
+  assert.equal(s.now.right.right.open, false, "a margin change doesn't swallow a column toggle");
+  assert.deepEqual(margins(), []);
 });
 test("a wide window: our widths change with it, the person's don't", () => {
   const s = stage().rest(); s.now.wide = true; s.rest(); assert.deepEqual([s.side()[1], s.at("right").size.px], [304, 368]);

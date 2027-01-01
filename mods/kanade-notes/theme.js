@@ -23,6 +23,8 @@ export function paletteOf(t) {
   /** @type {any} */ const p = {};
   // Unseen in `herdr-app check`, where there is no theme.
   for (const role of ROLES) p[role] = t?.[role] ?? t?.foreground ?? UNSEEN;
+  // Glass leaves Herdr's window underlay clear. Mod content still needs the pane surface.
+  if (t?.background === UNSEEN && t.surface) p.background = t.surface;
   p.tint = t?.tint ?? mix(p.chrome, p.blocked, 0.11);
   p.popover_hover = t?.popover_hover ?? mix(p.popover, p.raised, 0.5);
   return p;

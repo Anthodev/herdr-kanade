@@ -9,10 +9,10 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url)), read = path => readFileSync(root + path, "utf8");
 const { LAYOUT, STACKS, baseLayout, find, nodes } = await import("../mods/kanade-core/base.js");
 const { compose, sameLayout, undock } = await import("../mods/kanade-core/compose.js");
-const { print } = await import("../mods/kanade-core/install.js");
+const { THEMES, print } = await import("../mods/kanade-core/install.js");
 const { OPTIONS, layoutOptionsOf } = await import("../lib/options.js");
 const { MODS } = await import("../lib/mods.js");
-const file = `layouts/${LAYOUT}.json`, themes = ["kanade-mocha.json", "kanade-dark.json"];
+const file = `layouts/${LAYOUT}.json`, themes = THEMES.map(name => `${name}.json`);
 
 if (process.env.KANADE_WRITE) {
   writeFileSync(root + file, print(baseLayout()));
@@ -57,6 +57,49 @@ test("the theme: at the root, Herdr's own until ours is known, the same name wri
   const now = made({ theme: "kanade-dark" }); assert.equal(made({ theme: "kanade-dark", now }).theme, "kanade-dark");
   const again = made({ theme: "kanade-dark", now, again: true }); assert.deepEqual(again.theme, { light: "kanade-dark", dark: "kanade-dark" });
   assert.deepEqual(made({ theme: "kanade-dark", now: again }).theme, again.theme); assert.equal(made({ theme: "kanade-dark", now: again, again: true }).theme, "kanade-dark");
+});
+test("glass requires a known variant and leaves the opaque layout intact when switched off", () => {
+  assert.equal(baseLayout().options.glass.default, false);
+  for (const theme of ["kanade-mocha", "kanade-dark"]) {
+    const opaque = made({ theme }), glass = made({ theme, glass: true, themes: THEMES });
+    assert.deepEqual(made({ theme, glass: true }), opaque, "not yet listed: keep the chosen opaque theme");
+    assert.equal(glass.theme, `${theme}-glass`); assert.equal(glass.window_blur, true); assert.equal(glass.terminal_opacity, 0);
+    const main = find(glass, "main");
+    assert.equal(glass.background, "canvas"); assert.equal(main.background, "canvas", "avoid a second layer under the terminal");
+    assert.equal(main.content.pane.background, "surface"); assert.equal(main.content.pane.corners, undefined);
+    const opaqueMain = find(opaque, "main");
+    assert.deepEqual(find(opaque, "work").padding, [8, 0], "opaque fallback keeps work's vertical padding");
+    assert.deepEqual(find(glass, "work").padding, [0, find(opaque, "work").padding[1]], "glass removes only work's vertical padding: no clear strip above or below the pane");
+    assert.equal(main.content.pane.gap, opaqueMain.content.pane.gap, "pane gap is preserved");
+    assert.deepEqual(glass.terminal_padding, opaque.terminal_padding, "inner terminal padding is preserved");
+    assert.deepEqual(made({ theme, now: glass, themes: THEMES, glass: false }), opaque);
+  }
+  assert.equal(made({ themes: [], glass: true }).theme, "graphite");
+});
+test("Glass keeps third-party page IDs distinct from its split margins and group", () => {
+  const guests = ["work-top", "work-bottom", "glass-panes"];
+  const tree = made({ glass: true, themes: THEMES, right: guests, there: [...there, ...guests] });
+  const ids = [...nodes(tree)].map(n => n.id);
+  assert.deepEqual(pages(tree, "upper"), guests);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("Glass sizes the four hidden margins with the native pane gap, including None", () => {
+  const glass = made({ glass: true, themes: THEMES }), work = find(glass, "work"), group = find(glass, "kanade-glass-panes");
+  assert.deepEqual(work.children.slice(0, 3).map(n => n.id), ["work-left", "kanade-glass-panes", "work-right"]);
+  assert.equal(group.type, "column"); assert.equal(group.resizable, false);
+  assert.deepEqual(group.children.map(n => n.id), ["kanade-work-top", "main", "kanade-work-bottom"]);
+  assert.deepEqual(work.padding, [0, 0]); assert.ok(!work.gap && !group.gap);
+  for (const gap of [0, 4, 8, 12]) {
+    const patch = glass.options.pane_gaps.set[gap] ?? {};
+    assert.equal(patch.main?.content.pane.gap ?? find(glass, "main").content.pane.gap, gap);
+    for (const id of ["work-left", "work-right", "kanade-work-top", "kanade-work-bottom"]) {
+      assert.equal(find(glass, id).hidden, true);
+      assert.equal(patch[id]?.hidden, undefined, "Follow can still show and hide it");
+      assert.equal((patch[id]?.size ?? find(glass, id).size).px, gap, id);
+    }
+  }
+  assert.deepEqual(glass.options.pane_gaps.set[0].main, made().options.pane_gaps.set[0].main, "keep the border");
 });
 test("the fonts: at the root, or left to Herdr", () => {
   const tree = made({ fonts: { font: "Fira Code" } }); assert.equal(tree.font, "Fira Code"); assert.ok(!("ui_font" in tree));

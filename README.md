@@ -64,7 +64,7 @@ For a fresh install, use this in a POSIX shell. It checks the destination before
 )
 ```
 
-Copy all 17 mod folders intact, including their subfolders. On first use, `kanade-core` installs Mocha and Dark from its own files. The copy works without the source tree.
+Copy all 17 mod folders intact, including their subfolders. On first use, `kanade-core` installs Mocha, Dark and their Glass variants from its own files. The copy works without the source tree.
 
 ### Link a checkout
 
@@ -150,7 +150,7 @@ Tasks from `nicobailon/pi-subagents` are read-only. For `@tintinweb/pi-subagents
 
 ## Configuration
 
-Settings apply immediately. **Look** offers Mocha or Dark, normal or compact density, gaps and motion. The defaults are Geist for the interface and JetBrains Mono for terminals. Choose **Same as Herdr** for either font. A missing font falls back to the default without forgetting your choice.
+Settings apply immediately. **Look** offers Mocha or Dark, normal or compact density, gaps and motion. Turn on **Glass** for translucent panels and terminals in either theme. Glass is off by default. Background blur depends on your system. The defaults are Geist for the interface and JetBrains Mono for terminals. Choose **Same as Herdr** for either font. A missing font falls back to the default without forgetting your choice.
 
 **Mods** lets you disable pages, reorder them and choose trusted third-party mods. Enabling another author's mod runs their code with your permissions. Turning a mod off removes its blocks, not its data. **Right column** remembers the page per space by default.
 
@@ -211,7 +211,7 @@ Replace `<id>` first. Exit 3 means the old version was restored; 75 means anothe
 Switch to another layout first and finish any update or recovery.
 
 - **Linked checkout:** run `./link.sh --uninstall` from the same checkout with the same Herdr home before moving it. Review files left alone.
-- **Copy:** move `layouts/herdr-kanade.json` out first, then the installed `mods/kanade-*` folders and Kanade's two themes (`themes/kanade-mocha.json` and `themes/kanade-dark.json`). Keep edited files. The layout state is `layouts/.state/herdr-kanade.json`; management records are in `kanade/managed/`.
+- **Copy:** move `layouts/herdr-kanade.json` out first, then the installed `mods/kanade-*` folders and Kanade's theme files in `themes/` (`kanade-mocha.json`, `kanade-dark.json`, `kanade-mocha-glass.json` and `kanade-dark-glass.json`). Keep edited files. The layout state is `layouts/.state/herdr-kanade.json`; management records are in `kanade/managed/`.
 
 Remove only `"layout:herdr-kanade"` from Herdr's `keys.json`. Keep `kanade/` for your notes, discarded files and backups.
 

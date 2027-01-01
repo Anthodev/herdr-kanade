@@ -1,4 +1,4 @@
-// The files kanade keeps in Herdr's folder: its two themes, and its layout as the person chose it. Each is written only
+// The files kanade keeps in Herdr's folder: its themes, and its layout as the person chose it. Each is written only
 // while it still holds what was written last. Changed by hand, it is the person's: left alone, and they are told.
 //
 //   kanade/managed/herdr-kanade.last.json   the layout as written last, .was.json the one before: a stop between the
@@ -10,7 +10,8 @@
 import { LAYOUT, baseLayout } from "./base.js";
 import { sameLayout, undock } from "./compose.js";
 
-const THEMES = ["kanade-mocha", "kanade-dark"], TRIES = 3;
+export const THEMES = ["kanade-mocha", "kanade-dark", "kanade-mocha-glass", "kanade-dark-glass"];
+const TRIES = 3;
 
 /** `write` rejects when the file isn't `expected` any more (null: when it is there). @typedef {{ read(path: string): Promise<string | null>, write(path: string, text: string, expected: string | null): Promise<unknown>, list(path: string): Promise<string[]> }} IO */
 /** "edited": the person's, left alone; `text`: what it holds. @typedef {{ status: "written" | "same" | "edited", backup?: string, text?: string }} Settled */

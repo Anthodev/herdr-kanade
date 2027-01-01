@@ -1,6 +1,6 @@
 // What the window must show for what is kept: `kanade.right` (open, the page of each half, by space) and `kanade.side`
 // (folded). Both ways: a column someone closes with Herdr's own command is written back. Pure: main.js runs the steps.
-import { COLUMNS, STACKS, find } from "./base.js";
+import { COLUMNS, GLASS_MARGINS, STACKS, find } from "./base.js";
 import { lowNow, pageNow, withPage } from "./right.js";
 
 export const SIDE = "kanade.side";
@@ -21,6 +21,7 @@ export function readSide(raw) {
 /**
  * @typedef {object} Now
  * @property {any} layout @property {string} space @property {import("./right.js").RightNow} right @property {Side} side
+ * @property {boolean | null} glassSplit null for the opaque layout
  * @property {string} foldTo @property {boolean} wide a window of 2000 px or more @property {boolean} mac @property {number} at ms
  */
 /** `move`: mods must change half, only the layout's file can do it. @typedef {{ runs: [string, Record<string, any>][], right?: import("./right.js").Right, side?: Side, move: boolean, wait: number }} Look */
@@ -83,7 +84,8 @@ export class Follow {
     }
 
     // The right column, and a margin where a column is missing.
-    show("right", want.open); show("work-left", gone); show("work-right", !want.open);
+    show("right", want.open);
+    if (now.glassSplit == null) { show("work-left", gone); show("work-right", !want.open); }
     for (const stack of Object.values(STACKS)) for (const child of pagesOf(layout, stack)) if (child.hidden) show(child.id, true);
 
     const upper = pagesOf(layout, STACKS.upper).map(child => child.id), lower = pagesOf(layout, STACKS.lower).map(child => child.id);
@@ -101,6 +103,10 @@ export class Follow {
     if (out.runs.length) this.ran = now.at;
     const same = was && was.page === want.page && was.space === space;
     this.was = { want, is, done: !out.runs.length && !out.move && !out.wait, space, page: want.page, since: same ? was.since : now.at };
+    // Margin clicks don't change the columns: don't suppress a user's toggle while they settle.
+    if (now.glassSplit != null) {
+      for (const id of GLASS_MARGINS) { show(id, now.glassSplit); }
+    }
     return out;
   }
 }

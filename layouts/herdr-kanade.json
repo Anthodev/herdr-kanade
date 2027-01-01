@@ -19,6 +19,12 @@
   "toast": "kanade-toast",
   "terminal_menu": "kanade-pane",
   "options": {
+    "glass": {
+      "kind": "switch",
+      "label": "Glass",
+      "default": false,
+      "description": "Translucent panels and terminals. Blur depends on your system."
+    },
     "density": {
       "kind": "choice",
       "label": "Density",

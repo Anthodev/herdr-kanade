@@ -325,7 +325,7 @@ class FilesPage {
     const place = checking() ? null : this.place();
     if (!checking() && (place?.sure === false || (place?.key ?? null) !== (this.folder?.key ?? null))) cx.timer.after(0, cx => this.sync(cx));
     list.set(this.rows());
-    const body = div().size_full().bg(p.chrome).pt(s.page).child(list.scroll(cx, { width: nav.width, height: Math.max(0, nav.height - s.page) }));
+    const body = div().size_full().pt(s.page).child(list.scroll(cx, { width: nav.width, height: Math.max(0, nav.height - s.page) }));
     return nav.attach(div().size_full().bg(p.chrome).child(this.page.root(body, nav.width))).on_mouse_move((e, cx) => {
       this.pointer = e.local_position.y;
       const over = this.waits ? this.under()?.key ?? "" : "";

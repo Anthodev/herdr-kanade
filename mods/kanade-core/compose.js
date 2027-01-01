@@ -1,7 +1,8 @@
 // The installed layout, made from the base: the theme, the fonts, the mods that are on, the half each stands in.
 // Pure: install.js reads and writes, main.js knows what the person chose.
-import { STACKS, find, nodes } from "./base.js";
+import { GLASS_MARGINS, STACKS, find, margin, nodes } from "./base.js";
 import { MODS } from "./mods.js";
+import { themeVariant } from "./options.js";
 
 /** Blocks a mod can be taken from without breaking the rest, by the folder of their mod: the others hold the window. */
 const LOOSE = new Set(["files", "sessions", "quota", "machine", "quick", "subagent", "update"]);
@@ -11,6 +12,7 @@ const FALLBACK = "graphite";
 /**
  * @typedef {object} Choices
  * @property {string} theme its name @property {boolean} [again] the person chose it although the file says so already: Herdr's own picker had covered it
+ * @property {boolean} [glass] request translucent surfaces for the chosen theme
  * @property {string[]} themes those Herdr knows @property {{ ui_font?: string, font?: string }} fonts
  * @property {string[]} off kanade's mods that are off (mods.js) @property {string[]} right the mods of the right column that are on, in order
  * @property {string[]} there the folders of mods/ @property {string[]} lower the mods that stand in the lower half
@@ -20,9 +22,9 @@ const FALLBACK = "graphite";
 /** @param {any} theme a layout's `theme` @returns {string | null} its name, when it is the same light and dark */
 export const themeOf = theme => typeof theme === "string" ? theme : theme && theme.light === theme.dark ? theme.light : null;
 
-/** @param {Choices} c */
-function themeFor({ theme, themes, again, now }) {
-  const name = [theme, "kanade-mocha"].find(name => themes.includes(name)) ?? FALLBACK, was = now?.theme;
+/** @param {Choices} c @param {string} requested */
+function themeFor({ theme, themes, again, now }, requested) {
+  const name = [requested, theme, "kanade-mocha"].find(name => themes.includes(name)) ?? FALLBACK, was = now?.theme;
   if (themeOf(was) !== name) return name;
   // Herdr forgets a click on the theme when the file changes that field: the same name, written the other way.
   return again ? typeof was === "string" ? { light: name, dark: name } : name : was;
@@ -30,7 +32,29 @@ function themeFor({ theme, themes, again, now }) {
 
 /** @param {Record<string, any>} base @param {Choices} c @returns {Record<string, any>} */
 export function compose(base, c) {
-  const { ui_font: _ui, font: _font, ...rest } = structured(base), /** @type {Record<string, any>} */ tree = { ...rest, theme: themeFor(c), ...c.fonts };
+  const requested = themeVariant(c.theme, Boolean(c.glass));
+  const { ui_font: _ui, font: _font, ...rest } = structured(base), /** @type {Record<string, any>} */ tree = { ...rest, theme: themeFor(c, requested), ...c.fonts };
+  // Herdr paints the theme background under every block. Glass keeps that and the canvas
+  // clear: only the pane paints the terminal surface, never the main block beneath it.
+  if (requested !== c.theme && themeOf(tree.theme) === requested) {
+    tree.window_blur = true;
+    tree.terminal_opacity = 0;
+    tree.background = "canvas";
+    const main = find(tree, "main");
+    main.background = "canvas";
+    main.content.pane.background = "surface";
+    delete main.content.pane.corners; // Herdr's corner cuts require an opaque backdrop.
+    // Follow shows all four margins only for a split. The option controls their size,
+    // never their visibility: Herdr would then refuse layout.show and layout.hide.
+    const work = find(tree, "work");
+    work.padding[0] = 0;
+    work.children[work.children.indexOf(main)] = {
+      id: "kanade-glass-panes", type: "column", resizable: false, children: [margin("kanade-work-top"), main, margin("kanade-work-bottom")],
+    };
+    for (const patch of Object.values(tree.options.pane_gaps.set)) {
+      for (const id of GLASS_MARGINS) { patch[id] = { size: { px: patch.main.content.pane.gap } }; }
+    }
+  }
   const there = new Set(c.there), gone = new Set(c.off.flatMap(id => MODS[id]?.blocks ?? []));
   for (const node of nodes(tree)) {
     if (node.children) node.children = node.children.filter((/** @type {any} */ child) => !gone.has(child.id) && (!LOOSE.has(child.id) || there.has(child.content?.mod)));

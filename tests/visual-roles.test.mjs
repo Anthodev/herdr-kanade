@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { byId, host, texts, tree } from "./lib-stubs.mjs";
-import { contrast, mix } from "../lib/color.js";
+import { contrast, flat, mix } from "../lib/color.js";
 
 const HERDR = `export * from "herdr-stub";
 export const props = () => globalThis.kanadeHost.note, terminals = () => globalThis.kanadeHost.terminals ?? [], machines = () => [], closeOverlay = id => { (globalThis.kanadeHost.closed ??= []).push(id); };`;
 registerHooks({ resolve: (name, context, next) => name === "herdr-stub" ? next("herdr", context) : name === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(name, context) });
 
 const { row } = await import("../lib/row.js");
+const { paletteOf } = await import("../lib/theme.js");
 const { segment } = await import("../lib/segment.js");
 const { icon } = await import("../lib/icon.js");
 const { default: Toast } = await import("../mods/kanade-toast/main.js");
@@ -27,9 +28,49 @@ function inkOf(el, text, hover = false, inherited) {
 }
 
 for (const theme of ["mocha", "dark"]) {
-  const { colors: p } = JSON.parse(readFileSync(new URL(`../themes/kanade-${theme}.json`, import.meta.url)));
+  const { colors: p, ...terminal } = JSON.parse(readFileSync(new URL(`../themes/kanade-${theme}.json`, import.meta.url)));
   const spec = { key: "edit", name: "Edit", detail: "F2", desc: "Rename", act() {} };
   const opts = { id: "edit", width: 280, paint: p };
+
+  test(`${theme}: glass shows the desktop through surfaces, not through ink`, () => {
+    const { colors, ...glass } = JSON.parse(readFileSync(new URL(`../themes/kanade-${theme}-glass.json`, import.meta.url)));
+    assert.deepEqual(glass, terminal, "keep the terminal RGB colours and ANSI palette");
+    assert.equal(colors.canvas, "#00000000");
+    assert.equal(colors.background, "#00000000", "Herdr paints this beneath the columns");
+    assert.equal(colors.chrome, p.chrome + "bf");
+    assert.equal(colors.surface, p.surface + "cc");
+    // The glass step: a lightly brightened translucent nav hover and a stronger translucent plate, in their own RGB (not the opaque theme's); popovers stay opaque.
+    const glassStep = theme === "mocha" ? { hover: "#52577930", selected: "#50588860", soft: "#50588826" } : { hover: "#53546130", selected: "#51536a60", soft: "#51536a26" };
+    assert.equal(colors.hover, glassStep.hover); assert.equal(colors.selected, glassStep.selected);
+    assert.match(p.hover, /^#[a-f0-9]{6}$/); assert.match(p.selected, /^#[a-f0-9]{6}$/, "the opaque theme is untouched");
+    for (const key of ["popover", "popover_hover", "raised"]) assert.match(colors[key], /^#[a-f0-9]{6}$/, `${key} stays opaque`);
+    assert.ok(contrast(glass.foreground, flat(colors.surface, "#ffffff")) >= 4.5);
+    const g = paletteOf(colors);
+    assert.equal(g.background, colors.surface, "mods paint content on the pane surface");
+    for (const key of ["foreground", "muted", "dim", "accent", "blocked", "working", "done", "cursor", "popover"]) assert.match(g[key], /^#[a-f0-9]{6}$/);
+    for (const key of ["chrome", "background", "surface"]) {
+      assert.match(g[key], /^#[a-f0-9]{8}$/);
+      assert.ok(!["ff", "00"].includes(g[key].slice(-2)));
+      const bright = flat(g[key], "#ffffff");
+      for (const ink of ["foreground", "muted", "dim", "accent", "blocked", "working", "done"]) assert.ok(contrast(g[ink], bright) >= 4.5, `${ink} on ${key}`);
+    }
+    const nav = { ...opts, paint: g }, bright = flat(g.chrome, "#ffffff");
+    assert.ok(contrast(inkOf(row({ ...spec, dim: true }, nav), "Edit"), bright) >= 4.5);
+    assert.ok(contrast(inkOf(row({ ...spec, dimDetail: true }, nav), "F2"), bright) >= 4.5);
+    // Hover and plate over chrome, worst case a white desktop seen through chrome (`bright` above): inks that stand on them stay 4.5:1, and the plate stands stronger than the hover and the soft parent ground.
+    const hoverEff = flat(g.hover, bright), selEff = flat(g.selected, bright);
+    assert.equal(byId(row(spec, nav), "edit/ground").hovered.set.bg, g.hover, "the nav hover ground is the translucent hover");
+    for (const ink of ["muted", "dim"]) assert.ok(contrast(g[ink], hoverEff) >= 4.5, `${ink} on glass hover over bright chrome: ${contrast(g[ink], hoverEff).toFixed(2)}`);
+    for (const ink of ["foreground", "muted", "dim"]) assert.ok(contrast(g[ink], selEff) >= 4.5, `${ink} on glass plate over bright chrome: ${contrast(g[ink], selEff).toFixed(2)}`);
+    const darkChrome = flat(g.chrome, "#000000");
+    assert.ok(contrast(flat(g.hover, darkChrome), darkChrome) < contrast(flat(g.selected, darkChrome), darkChrome), "over dark chrome, the plate stands stronger than the hover");
+    const softEl = row({ ...spec, softFront: true, state: "chosen" }, nav), softBg = byId(softEl, "edit/soft")?.set.bg;
+    assert.equal(softBg, glassStep.soft, "the soft parent is the plate RGB at 40% of its alpha (0x60 -> 0x26) over chrome, with no chrome mixed in");
+    const softEff = flat(softBg, bright), softDark = flat(softBg, darkChrome);
+    assert.ok(contrast(softDark, darkChrome) < contrast(flat(g.selected, darkChrome), darkChrome) && softDark !== flat(g.selected, darkChrome), "over dark chrome, the soft ground is weaker than the plate");
+    for (const ink of ["muted", "dim"]) assert.ok(contrast(g[ink], softEff) >= 4.5, `${ink} on the glass soft ground: ${contrast(g[ink], softEff).toFixed(2)}`);
+    assert.equal(byId(row(spec, { ...nav, zone: "float" }), "edit/ground").hovered.set.bg, g.popover_hover, "a float keeps the opaque popover hover");
+  });
 
   test(`${theme}: the whole hovered menu row stays readable`, () => {
     const el = row({ ...spec, ink: "low" }, { ...opts, zone: "float" });

@@ -21,7 +21,8 @@ const N = sizesOf("normal"), HEAD = { top: 11 + N.row + 6 + N.row, low: N.row + 
 /** @param {string} id @param {string} mod @param {Record<string, any>} [more] `part`: its only prop */
 const block = (id, mod, { part, ...more } = {}) => ({ id, type: "block", ...more, content: { mod, ...(part && { props: { part } }) } });
 const unseen = (/** @type {string} */ id, /** @type {string} */ mod, /** @type {string} */ part = "") => block(id, mod, { size: { px: 0 }, ...(part && { part }) });
-const margin = (/** @type {string} */ id) => ({ id, type: "row", size: { px: 8 }, hidden: true, children: [] });
+export const GLASS_MARGINS = ["work-left", "work-right", "kanade-work-top", "kanade-work-bottom"];
+export const margin = (/** @type {string} */ id) => ({ id, type: "row", size: { px: 8 }, hidden: true, children: /** @type {[]} */ ([]) });
 
 /** @returns {Record<string, any>} a new one each time */
 export const baseLayout = () => ({

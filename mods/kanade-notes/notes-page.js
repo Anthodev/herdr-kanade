@@ -107,7 +107,8 @@ export class NotesPage {
   write(o, cx) {
     if (!this.store.writable) return;
     this.settle(cx);
-    const edit = this.edit = { value: "", id: "", space: null, step: "", after: null, fresh: false, wrote: "", ...o };
+    /** @type {Edit} */ const edit = { value: "", id: "", space: null, step: "", after: null, fresh: false, wrote: "", ...o };
+    this.edit = edit;
     if (edit.id) writing.set(this, edit.id);
     this.nav.cursor = { list: this.list.id, key: edit.key, n: 0 };
     this.list.reveal(edit.key);
@@ -345,28 +346,28 @@ export class NotesPage {
     const why = store.locked || store.failed, fold = (/** @type {string} */ key) => (/** @type {Context} */ cx) => this.flip(key, cx), open = this.open[EVERYWHERE], add = (/** @type {Context} */ cx) => this.begin(false, cx);
     if (why) out.push({ key: "n-why", draw: () => sheet(0, palette().foreground).pb(PAD * 2).role("alert").child(why) });
     out.push({ key: "n-new", drop: true, icon: "plus", name: "New note", ink: "low", act: add, edit: this.field("n-new", "New note", "What to remember…"), keys: { n: add } });
-    own.forEach((t, i) => this.note(t, 0, scene, out, { gap: i ? 0 : 6 }));
+    own.forEach((t, i) => { this.note(t, 0, scene, out, { gap: i ? 0 : 6 }); });
     if (!own.length && !all.length) out.push({ key: "n-none", draw: () => sheet(0, palette().dim).child("Nothing to remember here. Press N anywhere in this list to write the first note.") });
     const plus = { icon: "plus", name: "New note, everywhere", act: (/** @type {Context} */ cx) => this.begin(true, cx) };
     out.push({ key: EVERYWHERE, drop: true, gap: 10, icon: "layers", name: "Everywhere", head: true, detail: all.length ? String(all.length) : "", say: `Everywhere, ${some(all.length, "note")} shown in every space`, act: fold(EVERYWHERE), unfold: fold(EVERYWHERE), open, keys: { n: add },
       acts: [{ id: "new", ...plus }], menu: { label: "Everywhere", rows: m => [{ key: "new", ...plus, act: m.go(plus.act) }] } });
     if (open) {
       if (this.edit?.key === "n-new*") out.push({ key: "n-new*", lv: 1, icon: "plus", name: "New note", ink: "low", edit: this.field("n-new*", "New note, everywhere", "What to remember…") });
-      all.forEach(t => this.note(t, 1, scene, out));
+      all.forEach(t => { this.note(t, 1, scene, out); });
       // The notes of a space that was closed wait here, under its name.
       for (const { id, notes } of closed) {
         const key = `g-${id}`, name = this.nameOf(id);
         const here_ = { icon: "corner-down-left", name: "Move here", act: (/** @type {Context} */ cx) => this.undoable(`${some(notes.length, "note")} moved here`, notes.reduce((data, t) => place(data, t.id, here), this.store.data), cx) };
         out.push({ key, lv: 1, icon: this.iconOf(id), name, ink: "low", detail: `${notes.length}, closed`, act: fold(key), unfold: fold(key), open: Boolean(this.open[key]), keys: { n: add },
           acts: [{ id: "here", ...here_ }], menu: { label: name, rows: m => [{ key: "here", ...here_, act: m.go(here_.act) }] } });
-        if (this.open[key]) notes.forEach(t => this.note(t, 2, scene, out, { closed: true }));
+        if (this.open[key]) notes.forEach(t => { this.note(t, 2, scene, out, { closed: true }); });
       }
     }
     if (old.length) {
       const clear = { icon: "trash-2", name: "Clear", act: (/** @type {Context} */ cx) => this.undoable(`${some(old.length, "done note")} removed`, remove(this.store.data, old.map(t => t.id)), cx) };
       out.push({ key: "g-done", gap: 10, icon: "circle-check", name: "Done", ink: "low", detail: String(old.length), act: fold("g-done"), unfold: fold("g-done"), open: Boolean(this.open["g-done"]), keys: { n: add },
         acts: [{ id: "clear", ...clear }], menu: { label: "Done", rows: m => [{ key: "clear", ...clear, act: m.go(clear.act) }] } });
-      if (this.open["g-done"]) old.forEach(t => this.note(t, 1, scene, out));
+      if (this.open["g-done"]) old.forEach(t => { this.note(t, 1, scene, out); });
     }
     return out;
   }

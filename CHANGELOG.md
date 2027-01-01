@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- feat(layout): add optional Glass mode to Mocha and Dark
 - docs(readme): add Kanade screenshots and Herdr gallery preview
 
 ## [0.3.0] - 2027-01-01

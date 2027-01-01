@@ -5,7 +5,7 @@ import { Signal } from "./bus.js";
 import { columnChanged, columnReset, modsBack, ownMod, reordered, rightBack, sameFrom, turned } from "./column.js";
 import { FONTS, OWN, readFonts, setFont } from "./fonts.js";
 import { FOUND, KEY as MODS_KEY, isOn, readMods, setMods } from "./mods.js";
-import { OPTIONS, SECTIONS, option, setOptions } from "./options.js";
+import { OPTIONS, SECTIONS, option, setOptions, themeVariant } from "./options.js";
 import { detectedQuotas, hiddenIds, setHiddenQuotas } from "./quota-hidden.js";
 import { lowNow, pageNow, rightNow, setRight, withHeld, withoutMod } from "./right.js";
 import { offerUndo } from "./undo.js";
@@ -46,6 +46,8 @@ class Choices {
   }
   /** One write after the other: the last one wins. @param {Partial<Record<OptionKey, any>>} values */
   set(values) {
+    // Core switches the theme file after the option takes effect. Don't flag that delay as a theme override.
+    if (values.glass !== undefined) themed = Date.now();
     for (const [key, value] of Object.entries(values)) this.pending.set(key, value);
     // A copy that went in the middle of a write takes its answer with it: the next choice doesn't wait for that one.
     if (this.left && Date.now() - this.asked > LATE) { this.left = 0; this.queue = Promise.resolve(); }
@@ -74,7 +76,7 @@ let themed = 0;
 /** @returns {{ name: string, over: string }} `over`: the theme that Herdr's own picker put above ours */
 export function themeNow() {
   const raw = /** @type {any} */ (shared(THEME))?.name, name = typeof raw === "string" && raw ? raw : THEMES[0][0], real = settings()?.theme;
-  return { name, over: typeof real === "string" && real !== name && Date.now() - themed > LATE ? real : "" };
+  return { name, over: typeof real === "string" && real !== themeVariant(name, option("glass")) && Date.now() - themed > LATE ? real : "" };
 }
 /** @param {string} name */
 export function setTheme(name) {

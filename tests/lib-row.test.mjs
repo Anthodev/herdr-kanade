@@ -486,6 +486,19 @@ test("dimDetail and softFront are opt-in, nav-only, and give way to the plate, a
   assert.equal(byId(dimAt({ ...spec, softFront: true }, { zone: "float", paint: REAL }), "x/soft"), undefined, "in a float, no soft ground");
 });
 
+test("a softFront ground on glass is the plate at SOFT_FRONT of its alpha over chrome, with no chrome mixed in; an opaque plate stays the plain mix", () => {
+  const softBgOf = paint => byId(dimAt({ key: "x", name: "app", icon: "house", softFront: true, act() {} }, { paint }), "x/soft")?.set.bg;
+  // The Mocha glass plate: alpha 0x60 (96) at 40% is 38 (0x26), the plate RGB unchanged.
+  assert.equal(softBgOf({ ...PAINT, chrome: "#11111bb3", selected: "#50588860" }), "#50588826", "the soft parent is the plate RGB at 40% of its alpha, drawn over chrome");
+  assert.equal(softBgOf({ ...PAINT, chrome: "#11111b", selected: "#50588860" }), "#50588826", "an opaque chrome changes nothing: chrome is not mixed into colour or alpha, so it is never counted twice");
+  assert.equal(softBgOf({ ...PAINT, chrome: "#11111bb3", selected: "#26273acc" }), "#26273a52", "alpha 0xcc (204) at 40% is 82 (0x52)");
+  assert.equal(softBgOf({ ...PAINT, chrome: "#11111bb3", selected: "#50588810" }), "#50588806", "a small scaled alpha is padded to two digits");
+  const opaque = { ...PAINT, chrome: "#11111b", selected: "#26273a" };
+  assert.equal(softBgOf(opaque), mix(opaque.chrome, opaque.selected, 0.4), "an opaque plate: exactly the old mix from chrome, no alpha suffix");
+  assert.equal(softBgOf({ ...PAINT, chrome: "#11111bb3", selected: "#26273a" }), mix(opaque.chrome, opaque.selected, 0.4), "an opaque plate over a translucent chrome keeps that same mix");
+  assert.equal(softBgOf({ ...PAINT, chrome: "#11111bff", selected: "#26273aff" }), mix(opaque.chrome, opaque.selected, 0.4), "explicit ff alphas are opaque too");
+});
+
 test("a dimDetail row with hover actions: the brighter detail stands before the actions under the pointer and on the ring, when the actual name leaves room; the room kept at rest is unchanged", () => {
   const REAL = { ...PAINT, dim: "#8f95b0", chrome: "#11111b", selected: "#26273a", hover: "#1a1a27", muted: "#a6adc8", foreground: "#cdd6f4" };
   const acts = [{ id: "new", icon: "plus", name: "New terminal here", act() {} }, { id: "more", icon: "ellipsis", name: "More", act() {} }];

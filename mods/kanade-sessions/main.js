@@ -230,7 +230,7 @@ export class SessionsPage {
       if (now && !nav.inside && !this.busy && [...now.drawn.keys()].join() !== [...now.sessions.keys()].join()) this.sort(now);
     }
     list.set(this.rows());
-    const body = div().size_full().bg(p.chrome).pt(s.page).child(list.scroll(cx, { width: nav.width, height: Math.max(0, nav.height - s.page) }));
+    const body = div().size_full().pt(s.page).child(list.scroll(cx, { width: nav.width, height: Math.max(0, nav.height - s.page) }));
     return nav.attach(div().size_full().bg(p.chrome).child(this.page.root(body, nav.width)));
   }
 }

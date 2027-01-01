@@ -20,5 +20,5 @@ test("the word is nowhere in what runs, but where other people's mods are told a
 });
 test("nothing on disk but in kanade/, layouts/herdr-kanade.json and themes/kanade-*", () => {
   const text = code("mods/kanade-core/install.js"); for (const [, path] of text.matchAll(/`\$\{home\}\/([^`]*)`/g)) assert.match(path, /^(?:kanade\/|layouts\/\$\{LAYOUT\}|themes\/\$\{name\}|mods\/kanade-core\/)/, path);
-  assert.match(text, /THEMES = \["kanade-mocha", "kanade-dark"\]/);
+  assert.match(text, /THEMES = \["kanade-mocha", "kanade-dark", "kanade-mocha-glass", "kanade-dark-glass"\]/);
 });

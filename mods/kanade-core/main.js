@@ -23,7 +23,7 @@ import { HISTORY_KEY, LOOK_EVERY, StateRecorder, helpedAgents } from "./history.
 import { settleLayout, settleThemes } from "./install.js";
 import { liveKids } from "./kids.js";
 import { FOUND, KEY as MODS_KEY, MODS, isOn, modsOn, setMods, withMod } from "./mods.js";
-import { option, setOption } from "./options.js";
+import { option, setOption, themeVariant } from "./options.js";
 import { lowNow, pageNow, rightNow, setRight, withLow, withPage } from "./right.js";
 import { windowSize } from "./sizes.js";
 import { UNDO } from "./undo.js";
@@ -39,6 +39,15 @@ const io = { read: path => readTextFile(path), write: writeTextFile, list: readd
 const themeName = () => { const name = /** @type {any} */ (shared(THEME))?.name; return typeof name === "string" && name ? name : "kanade-mocha"; };
 const spaceNow = () => focused()?.space ?? "";
 const hash = (/** @type {string} */ text) => { let n = 0; for (let i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) | 0; return n; };
+
+/** Only a composed Glass layout needs to follow the active tab. @param {unknown} tree */
+function glassSplit(tree) {
+  if (find(tree, "kanade-glass-panes")?.type !== "column") return null;
+  const tab = focused()?.tab;
+  if (!tab) return false;
+  const members = panes().filter(p => p.tab === tab);
+  return members.length > 1 && !members.some(p => p.zoomed);
+}
 
 class Keeper {
   /** @param {AsyncContext} cx */
@@ -68,7 +77,8 @@ class Keeper {
   /** Drawn again when anything it reads changes; what follows is done after the paint. @param {import("gpui-kit").Context} cx */
   render(cx) {
     if (!checking()) {
-      const seen = JSON.stringify([layout(), spaceNow(), rightNow(), shared(SIDE), option("fold_to")]), chosen = this.choices(), shape = JSON.stringify([agents().map(a => [a.address, a.status, a.since]), shared("kanade.kids")]);
+      const tree = layout();
+      const seen = JSON.stringify([tree, spaceNow(), glassSplit(tree), rightNow(), shared(SIDE), option("fold_to")]), chosen = this.choices(), shape = JSON.stringify([agents().map(a => [a.address, a.status, a.since]), shared("kanade.kids")]);
       const looks = seen !== this.seen, settles = chosen !== this.chosen, records = shape !== this.shape;
       this.seen = seen; this.chosen = chosen; this.shape = shape;
       // A task begun here would still run inside the drawing.
@@ -78,15 +88,16 @@ class Keeper {
   }
 
   /** What the layout's file depends on. */
-  choices() { return JSON.stringify([shared(MODS_KEY), shared(THEME), shared(FONTS), fonts().length]); }
+  choices() { return JSON.stringify([shared(MODS_KEY), shared(THEME), option("glass"), shared(FONTS), fonts().length]); }
 
   /* ---------- the window ---------- */
 
   /** @param {AsyncContext} cx */
   look(cx) {
-    if (!layout()) return;
+    const tree = layout();
+    if (!tree) return;
     this.roomy = rightNow().roomy !== false;
-    const out = this.follow.look({ layout: layout(), space: spaceNow(), right: rightNow(), side: readSide(shared(SIDE)), foldTo: option("fold_to"), wide: this.isWide(), mac: window()?.platform === "macos", at: Date.now() });
+    const out = this.follow.look({ layout: tree, space: spaceNow(), glassSplit: glassSplit(tree), right: rightNow(), side: readSide(shared(SIDE)), foldTo: option("fold_to"), wide: this.isWide(), mac: window()?.platform === "macos", at: Date.now() });
     if (out.right) setRight(out.right);
     if (out.side) setShared(SIDE, out.side);
     for (const [name, args] of out.runs) run(name, args);
@@ -130,7 +141,10 @@ class Keeper {
         this.error = "";
       } catch (e) {
         // Said once; the poll tries again.
-        if (String(e) !== this.error) console.error(`kanade: ${this.error = String(e)}`);
+        if (String(e) !== this.error) {
+          this.error = String(e);
+          console.error(`kanade: ${this.error}`);
+        }
         if (this.repairing) { this.repairing = false; this.sorry("The layout wasn't repaired", e); }
       } finally { this.busy = false; }
       if (this.soon) cx.timer.after(SOON, cx => this.settle(cx));
@@ -141,19 +155,20 @@ class Keeper {
 
   async write() {
     const home = appHome(), repair = this.repairing, moving = this.moving;
-    await settleThemes(io, home);
+    const installed = await settleThemes(io, home);
     const { there, found } = await findMods(io, home), published = { v: 1, mods: found };
     this.there = there;
     if (JSON.stringify(published) !== JSON.stringify(shared(FOUND))) setShared(FOUND, published);
     const known = themes().map(theme => theme.name), name = themeName(), at = /** @type {any} */ (shared(THEME))?.at;
-    this.soon = there.includes("kanade-core") && !known.includes("kanade-mocha");
+    const glass = option("glass"), requested = themeVariant(name, glass);
+    this.soon = (there.includes("kanade-core") && !known.includes("kanade-mocha")) || (installed.includes(requested) && !known.includes(requested));
 
     const done = await settleLayout(io, home, (now, docked) => {
       const raw = docked.filter(id => found.some(mod => mod.id === id)).reduce((raw, id) => withMod(raw, id, true), shared(MODS_KEY));
       if (raw !== shared(MODS_KEY)) setMods(/** @type {any} */ (raw));
       const right = { ...rightNow(), on: modsOn(raw) }, space = spaceNow(), page = pageNow(space, right), low = lowNow(space, right);
       return compose(baseLayout(), {
-        theme: name, themes: known, again: at !== this.asked && themeOf(now?.theme) === name && settings()?.theme !== name, fonts: fontFields(shared(FONTS), fonts()),
+        theme: name, glass, themes: known, again: at !== this.asked && themeOf(now?.theme) === requested && settings()?.theme !== requested, fonts: fontFields(shared(FONTS), fonts()),
         off: Object.keys(MODS).filter(id => !isOn(id, raw)), right: right.on, there, lower: lowerOf(layout(), right.on, page, low), active: moving ? { upper: page, lower: low } : {}, now,
       });
     }, { repair });

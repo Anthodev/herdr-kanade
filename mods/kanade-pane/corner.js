@@ -34,7 +34,7 @@ const idsOf = node => node?.children ? node.children.flatMap(idsOf) : node?.pane
 /** A map without the panes that went. @param {PaneNode} node @param {Set<string>} there @returns {PaneNode | null} */
 function prune(node, there) {
   if (!node.children) return node.pane && there.has(node.pane) ? node : null;
-  const children = node.children.flatMap(child => prune(child, there) ?? []);
+  const children = node.children.flatMap(child => prune(child, there) ?? /** @type {PaneNode[]} */ ([]));
   return children.length ? { ...node, children } : null;
 }
 
@@ -79,14 +79,16 @@ class Places {
   stir(cx, members, machine) {
     if (window()?.platform === "windows") return;
     const turn = ++this.turn;
-    [...READS, ...AGAIN].forEach((ms, n) => cx.timer.after(ms, cx => {
-      if (turn !== this.turn || (n >= READS.length && this.top(members(), machine).sure)) return;
-      cx.spawn(async () => {
-        const value = await readDocument(machine), was = this.top(members(), machine).pane;
-        if (value) this.docs.set(machine ?? "", value);
-        if (this.top(members(), machine).pane !== was) this.moved.send(null);
+    [...READS, ...AGAIN].forEach((ms, n) => {
+      cx.timer.after(ms, cx => {
+        if (turn !== this.turn || (n >= READS.length && this.top(members(), machine).sure)) return;
+        cx.spawn(async () => {
+          const value = await readDocument(machine), was = this.top(members(), machine).pane;
+          if (value) this.docs.set(machine ?? "", value);
+          if (this.top(members(), machine).pane !== was) this.moved.send(null);
+        });
       });
-    }));
+    });
   }
 }
 export const places = new Places();
