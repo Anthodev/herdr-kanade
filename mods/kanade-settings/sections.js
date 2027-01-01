@@ -4,7 +4,7 @@ import { fontRows } from "./font-section.js";
 import { MODS, isOn } from "./mods.js";
 import { modRow, modRows } from "./mods-section.js";
 import { OPTIONS, SECTIONS, idle, said } from "./options.js";
-import { detectedQuotas, hiddenIds, toggleQuota } from "./quota-hidden.js";
+import { detectedQuotas, hiddenIds, hiddenWindowIds, quotaWindowId, toggleQuota, toggleQuotaWindow } from "./quota-hidden.js";
 import { updateRows } from "./update-section.js";
 
 /** @typedef {import("gpui-kit").Context} Context @typedef {import("./list.js").Item} Item @typedef {import("./row.js").RowSpec} RowSpec @typedef {import("./choices.js").Key} Key @typedef {import("./options.js").OptionKey} OptionKey */
@@ -47,10 +47,15 @@ function themeRow(w) {
 
 /** @param {Win} w @returns {Item[]} */
 function quotaRows(w) {
-  const ids = hiddenIds();
-  return detectedQuotas().map(({ id, name }) => {
+  const ids = hiddenIds(), wins = hiddenWindowIds();
+  return detectedQuotas().flatMap(({ id, name, windows }) => {
     const hidden = ids.includes(id), rowId = `o-quota:${id}`;
-    return withBack(`quota:${id}`, { key: rowId, lv: 1, icon: hidden ? "eye-off" : "eye", name, detail: hidden ? "Hidden" : "Visible", check: !hidden, act: cx => w.pick(() => toggleQuota(id), cx, rowId) }, w);
+    // A window is hidden on its own, under its provider. Under a hidden provider its row reads "With provider" and cannot be toggled: the provider comes first, and the window's own choice — kept as it stands — applies when it returns.
+    const windowRow = (/** @type {{ id: string, name: string }} */ win) => {
+      const pair = quotaWindowId(id, win.id), hiddenWin = wins.includes(pair), rowKey = `o-quota-window:${pair}`;
+      return withBack(`quota-window:${pair}`, { key: rowKey, lv: 2, icon: hidden || hiddenWin ? "eye-off" : "eye", name: win.name, detail: hidden ? "With provider" : hiddenWin ? "Hidden" : "Visible", check: !hidden && !hiddenWin, ...(hidden && { desc: "The provider is hidden; this window's own choice stands.", ink: "low" }), act: hidden ? undefined : cx => w.pick(() => toggleQuotaWindow(id, win.id), cx, rowKey) }, w);
+    };
+    return [withBack(`quota:${id}`, { key: rowId, lv: 1, icon: hidden ? "eye-off" : "eye", name, detail: hidden ? "Hidden" : "Visible", check: !hidden, act: cx => w.pick(() => toggleQuota(id), cx, rowId) }, w), ...windows.map(windowRow)];
   });
 }
 

@@ -15,7 +15,8 @@ test("no colour of its own, and nothing of kumi but where it comes from", () => 
   for (const file of files) { assert.doesNotMatch(code(file).replace('"#00000000"', ""), /["'`]#[0-9a-f]{3,8}["'`]/i, file); assert.doesNotMatch(code(file), /kumi/i, file); }
 });
 test("every shared key written is kanade's", () => {
-  for (const file of files) for (const [, key] of code(file).matchAll(/setShared\(\s*(["'`][^"'`]*["'`]|\w+)/g)) assert.ok(/^["'`]kanade\.|^(KEY|ASK|SHOW|FONTS|MOD_ICONS|newsKey)$/.test(key), `${file}: ${key}`);
+  for (const file of files) for (const [, key] of code(file).matchAll(/setShared\(\s*(["'`][^"'`]*["'`]|\w+)/g)) assert.ok(/^["'`]kanade\.|^(KEY|WKEY|ASK|SHOW|FONTS|MOD_ICONS|newsKey)$/.test(key), `${file}: ${key}`);
+  assert.match(code("quota-hidden.js"), /\bWKEY = "kanade\.side\.hiddenQuotaWindows"/);
   for (const file of files) for (const [, value] of code(file).matchAll(/export const (?:KEY|SHOW|FONTS|HISTORY_KEY|KEY = "[^"]*", ASK) = "([^"]*)"/g)) assert.match(value, /^kanade\./, file);
 });
 test("lib/ imports only itself and Herdr", () => { for (const file of files) { for (const other of importsOf(readFileSync(join(lib, file), "utf8"))) assert.ok(files.includes(other), `${file} → ${other}`); for (const [, name] of code(file).matchAll(/from "([^."][^"]*)"/g)) assert.ok(["herdr", "gpui-kit", "gpui-base"].includes(name), `${file} → ${name}`); } });

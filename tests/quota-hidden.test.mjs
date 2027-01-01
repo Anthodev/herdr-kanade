@@ -8,10 +8,10 @@ const HERDR = `export * from "herdr-stub";
 export const agents = () => [], machines = () => [], terminals = () => [], setAgentOrder = () => {}, knownAgents = async () => [], exec = async () => {};`;
 registerHooks({ resolve: (name, context, next) => name === "herdr-stub" ? next("herdr", context) : name === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(name, context) });
 
-const HIDDEN = "kanade.side.hiddenQuotas";
+const HIDDEN = "kanade.side.hiddenQuotas", HWINDOWS = "kanade.side.hiddenQuotaWindows";
 const NOW = 1.8e12, S = NOW / 1000, HOUR = 3600; Date.now = () => NOW;
 const { footRows } = await import("../mods/kanade-side/foot.js");
-const { detectedQuotas, hiddenIds, setHiddenQuotas, toggleQuota } = await import("../lib/quota-hidden.js");
+const { detectedQuotas, hiddenIds, hiddenWindowIds, isQuotaShown, quotaWindowId, setHiddenQuotaWindows, setHiddenQuotas, toggleQuota, toggleQuotaWindow } = await import("../lib/quota-hidden.js");
 const { Column } = await import("../mods/kanade-side/column.js");
 
 const provider = (id, name, left = 62) => ({ id, name, plan: null, windows: [{ id: "w", name: "5 hours", left, resets: S + 2 * HOUR }], failed: null });
@@ -26,7 +26,7 @@ const keysOf = rs => rs.map(r => r.key);
 
 test("detected providers are kanade.quota's, in its order — a future one included, names as data", () => {
   reset([provider("future-one", "Future <One> & Co"), claude(), codex()]);
-  assert.deepEqual(detectedQuotas(), [{ id: "future-one", name: "Future <One> & Co" }, { id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }]);
+  assert.deepEqual(detectedQuotas(), [{ id: "future-one", name: "Future <One> & Co", windows: [{ id: "w", name: "5 hours" }] }, { id: "claude", name: "Claude Code", windows: [{ id: "w", name: "5 hours" }] }, { id: "codex", name: "Codex", windows: [{ id: "w", name: "5 hours" }] }]);
   const [first] = detectedQuotas();
   assert.notEqual(first, h.shared["kanade.quota"].providers[0], "copies, not the shared entries themselves");
   toggleQuota("future-one");
@@ -44,7 +44,48 @@ test("no provider reported, none detected — whatever shape the summary is in",
 
 test("malformed and duplicate providers are dropped, the first of an id stands", () => {
   h.shared = { "kanade.quota": { v: 1, providers: [null, 3, "x", {}, { id: 3, name: "No" }, { id: "", name: "Empty" }, { id: "noname" }, { id: "badname", name: 3 }, { id: "emptyname", name: "" }, claude(), { id: "claude", name: "Again" }, codex()] } };
-  assert.deepEqual(detectedQuotas(), [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }]);
+  assert.deepEqual(detectedQuotas(), [{ id: "claude", name: "Claude Code", windows: [{ id: "w", name: "5 hours" }] }, { id: "codex", name: "Codex", windows: [{ id: "w", name: "5 hours" }] }]);
+});
+
+test("detected windows: valid ones in order, malformed and duplicate dropped, a new one listed by itself", () => {
+  const odd = { id: "codex", name: "Codex", windows: [null, 3, {}, { id: "", name: "Empty" }, { id: "primary" }, { id: "bad", name: 3 }, { id: "primary", name: "5 hours" }, { id: "primary", name: "Again" }, { id: "secondary", name: "Week" }] };
+  h.shared = { "kanade.quota": { v: 1, providers: [odd, { id: "bare", name: "Bare" }, { id: "odd", name: "Odd", windows: {} }] } };
+  assert.deepEqual(detectedQuotas(), [
+    { id: "codex", name: "Codex", windows: [{ id: "primary", name: "5 hours" }, { id: "secondary", name: "Week" }] },
+    { id: "bare", name: "Bare", windows: [] },
+    { id: "odd", name: "Odd", windows: [] },
+  ]);
+});
+
+test("hidden windows: only changes write, colon ids stay whole, stale kept, a new window shown by default", () => {
+  reset([claude(), codex()]);
+  assert.deepEqual(hiddenWindowIds(), []);
+  setHiddenQuotaWindows([]); toggleQuotaWindow("", "x"); toggleQuotaWindow("codex", "");
+  assert.equal(h.writes, 0);
+  toggleQuotaWindow("codex", "codex:primary");
+  assert.deepEqual([h.shared[HWINDOWS], h.writes], [[quotaWindowId("codex", "codex:primary")], 1]);
+  assert.ok(quotaWindowId("codex", "codex:primary") !== quotaWindowId("codex:primary", "x") && quotaWindowId("a:b", "c") !== quotaWindowId("a", "b:c"), "the pair, not a colon join");
+  setHiddenQuotaWindows([quotaWindowId("codex", "codex:primary"), quotaWindowId("codex", "codex:primary"), ""]);
+  assert.equal(h.writes, 1, "the same set writes nothing");
+  assert.equal(isQuotaShown("codex", "codex:primary"), false);
+  assert.equal(isQuotaShown("codex", "brand-new"), true, "a window discovered later is shown until hidden");
+  assert.equal(isQuotaShown("claude", "codex:primary"), true, "another provider's window is untouched");
+  toggleQuota("codex");
+  assert.equal(isQuotaShown("codex", "brand-new"), false, "a hidden provider hides every window");
+  assert.equal(isQuotaShown("codex"), false);
+  toggleQuota("codex");
+  toggleQuotaWindow("codex", "codex:primary");
+  assert.deepEqual([h.shared[HWINDOWS], isQuotaShown("codex", "codex:primary")], [[], true]);
+  // Malformed stored prefs read as none, without rewriting; a stale pair is kept.
+  h.shared[HWINDOWS] = "codex";
+  assert.deepEqual(hiddenWindowIds(), []);
+  h.shared[HWINDOWS] = [quotaWindowId("ghost", "w"), 3, ""];
+  assert.deepEqual(hiddenWindowIds(), [quotaWindowId("ghost", "w")]);
+  const writes = h.writes;
+  setHiddenQuotaWindows([quotaWindowId("ghost", "w")]);
+  assert.equal(h.writes, writes, "reading and re-setting the kept stale pair write nothing");
+  toggleQuotaWindow("claude", "w");
+  assert.deepEqual(h.shared[HWINDOWS], [quotaWindowId("ghost", "w"), quotaWindowId("claude", "w")], "toggling another keeps the stale pair");
 });
 
 test("only changes write the shared preference; toggles use the latest ids", () => {
@@ -196,6 +237,91 @@ test("through the column: an explicit hide or show isn't held under the pointer 
   assert.deepEqual(rows().map(r => [r.key, r.detail ?? ""]), [["q-claude", "gone"], ["q-codex", "40% left"], ["machine", ""]]);
   c.nav.inside = false;
   assert.deepEqual(keysOf(rows()), ["q-codex", "machine"]);
+});
+
+const twoWindows = () => ({ id: "claude", name: "Claude Code", plan: "Max", failed: null, windows: [{ id: "primary", name: "5 hours", left: 62, resets: S + 2 * HOUR }, { id: "secondary", name: "Week", left: 80, resets: S + 3 * 24 * HOUR }] });
+
+test("the foot: a hidden window is out of the spoken figure, the title, the waits and the unfolded rows; the others stand", () => {
+  reset([twoWindows(), codex()]);
+  let rows = footRows(view());
+  assert.equal(rows[0].detail, "62% left · 80% wk");
+  toggleQuotaWindow("claude", "primary");
+  assert.deepEqual([h.shared[HWINDOWS], h.runs], [[quotaWindowId("claude", "primary")], []], "hiding a window asks nothing: collection untouched");
+  assert.equal(h.shared["kanade.quota"].providers[0].windows.length, 2, "still collected and published");
+  rows = footRows(view());
+  assert.deepEqual([rows[0].detail, rows[0].title, rows[0].hoverDetail], ["Week 80% left", "Claude Code (Max), Week 80% left (full in 3 d)", "wk: 3d"]);
+  assert.equal(rows[0].say, undefined);
+  assert.deepEqual(keysOf(footRows(view({ "q-claude": true }))), ["q-claude", "q-claude-secondary", "q-codex", "machine"], "unfolded: only the shown window stands");
+  assert.deepEqual(keysOf(footRows(view({}, { rail: true }))), ["q-claude", "q-codex", "machine"], "the rail speaks for the shown window too");
+  toggleQuotaWindow("claude", "primary");
+  assert.equal(footRows(view())[0].detail, "62% left · 80% wk", "shown again at once");
+});
+
+test("the foot: every window hidden — no row, no orphan gap; a failed provider keeps only its reason", () => {
+  reset([twoWindows()]);
+  toggleQuotaWindow("claude", "primary"); toggleQuotaWindow("claude", "secondary");
+  const rows = footRows(view({ "q-claude": true }));
+  assert.deepEqual(keysOf(rows), ["machine"]);
+  assert.equal(rows[0].gap, undefined, "no orphan gap left before the machine");
+  // In failure with kept figures: the reason stands, no figure of a hidden window leaks.
+  const ill = { ...twoWindows(), failed: { why: "No reading", since: NOW - 1000, at: NOW - 1000 } };
+  reset([ill, codex()]);
+  const kept = footRows(view({ "q-claude": true }));
+  assert.deepEqual(keysOf(kept), ["q-claude", "q-claude-ill", "q-claude-primary", "q-claude-secondary", "q-codex", "machine"], "shown first: the kept windows stand under the reason");
+  toggleQuotaWindow("claude", "primary"); toggleQuotaWindow("claude", "secondary");
+  const gone = footRows(view({ "q-claude": true }));
+  assert.deepEqual(keysOf(gone), ["q-claude", "q-claude-ill", "q-codex", "machine"]);
+  assert.deepEqual([gone[0].detail, gone[0].gauge, gone[0].title, gone[0].hoverDetail], ["just now", null, "Claude Code (Max), No reading, last read just now", undefined], "reason only: no hidden figure in detail, title or waits");
+});
+
+test("the foot: expired hidden windows do not bring back their provider or its gap", () => {
+  const p = twoWindows();
+  reset([p]);
+  toggleQuotaWindow("claude", "primary"); toggleQuotaWindow("claude", "secondary");
+  for (const w of p.windows) w.resets = S;
+  const rows = footRows(view({ "q-claude": true }));
+  assert.deepEqual(keysOf(rows), ["machine"]);
+  assert.equal(rows[0].gap, undefined);
+});
+
+test("the foot: an expired visible window keeps its details even when a hidden one is live", () => {
+  const p = twoWindows();
+  p.windows[0].resets = S - 1;
+  reset([p]);
+  toggleQuotaWindow("claude", "secondary");
+  const rows = footRows(view({ "q-claude": true }));
+  assert.deepEqual(keysOf(rows), ["q-claude", "q-claude-primary", "machine"]);
+  assert.deepEqual([rows[0].detail, rows[0].title, rows[0].gauge, rows[0].hoverDetail], ["just reset", "Claude Code (Max), just reset", null, undefined]);
+  assert.equal(rows[1].detail, "just reset");
+});
+
+test("the foot's window Hide: hides at action time, idempotently; showing again folds nothing else away", () => {
+  reset([twoWindows(), codex()]);
+  const v = view({ "q-claude": true });
+  const win = () => footRows(v).find(r => r.key === "q-claude-primary");
+  const entry = win().menu().rows({ go: f => f }).find(r => r.key === "hide-window");
+  assert.deepEqual([entry.name, entry.icon], ["Hide window", "eye-off"]);
+  h.shared[HWINDOWS] = [quotaWindowId("ghost", "w")];
+  entry.act();
+  assert.deepEqual([h.shared[HWINDOWS], h.writes, h.runs], [[quotaWindowId("ghost", "w"), quotaWindowId("claude", "primary")], 1, []], "latest ids kept, stale pair preserved, no refresh");
+  assert.deepEqual(keysOf(footRows(v)), ["q-claude", "q-claude-secondary", "q-codex", "machine"]);
+  entry.act();
+  assert.deepEqual([h.shared[HWINDOWS], h.writes], [[quotaWindowId("ghost", "w"), quotaWindowId("claude", "primary")], 1], "a second press writes nothing");
+  toggleQuotaWindow("claude", "primary");
+  assert.deepEqual(keysOf(footRows(v)), ["q-claude", "q-claude-primary", "q-claude-secondary", "q-codex", "machine"], "the details stay unfolded");
+});
+
+test("through the column: hiding a window under the pointer goes at once, not held as gone", () => {
+  reset([twoWindows(), codex()]);
+  const c = { nav: { inside: true }, rail: false, open: { "q-claude": true }, low: [], lowSign: "" };
+  const rows = () => Column.prototype.footItems.call(c);
+  assert.deepEqual(keysOf(rows()), ["q-claude", "q-claude-primary", "q-claude-secondary", "q-codex", "machine"]);
+  toggleQuotaWindow("claude", "primary");
+  assert.deepEqual(keysOf(rows()), ["q-claude", "q-claude-secondary", "q-codex", "machine"], "the hidden window is not held under the pointer");
+  toggleQuotaWindow("claude", "secondary");
+  assert.deepEqual(keysOf(rows()), ["q-codex", "machine"], "all hidden: the provider goes at once too");
+  toggleQuotaWindow("claude", "secondary"); toggleQuotaWindow("claude", "primary");
+  assert.deepEqual(keysOf(rows()), ["q-claude", "q-claude-primary", "q-claude-secondary", "q-codex", "machine"], "and comes back unfolded, at once");
 });
 
 test("the column uses one snapshot of hidden ids for both pointer holds", () => {

@@ -5,7 +5,7 @@ import { openCard } from "./machine-card.js";
 import { LEFT, gaugeOf, illOf, linesOf, machineNow } from "./measures.js";
 import { isOn } from "./mods.js";
 import { option } from "./options.js";
-import { hiddenIds, setHiddenQuotas } from "./quota-hidden.js";
+import { hiddenIds, hiddenWindowIds, quotaWindowId, setHiddenQuotaWindows, setHiddenQuotas } from "./quota-hidden.js";
 import { ago } from "./time.js";
 
 /** What the foot may use of the column. `rail`: folded. @typedef {{ floats: import("./float.js").Floats, nav: import("./nav.js").Nav, open: Record<string, boolean>, rail?: boolean }} SideView */
@@ -20,8 +20,12 @@ const lower = (/** @type {string} */ text) => text.charAt(0).toLowerCase() + tex
 const flip = (view, key) => (/** @type {Context} */ cx) => { view.open[key] = !view.open[key]; cx.notify(); };
 /** What the chevron does, for a menu. Folded, the column has no room to unfold a row. @param {SideView} view @param {string} key @param {import("./float.js").MenuCtx} m */
 const details = (view, key, m) => !view.rail && { key: "fold", icon: view.open[key] ? "fold-vertical" : "unfold-vertical", name: view.open[key] ? "Hide the details" : "Show the details", act: m.go(flip(view, key)) };
-/** Hide a provider from its row's menu: the latest hidden ids are read when acted on, the others stand, and hiding an already hidden one writes nothing. Display only — no refresh is asked. The menu is forgotten first: m.go has closed it, but Floats still holds it until its fade is out, and the write below removes the row anchoring its popup — a closing draw would then notify that dead view. @param {SideView} view @param {string} id */
-const hideQuota = (view, id) => { const slot = view.floats?.current?.slot; if (slot) view.floats.forget(slot); const ids = hiddenIds(); if (!ids.includes(id)) setHiddenQuotas([...ids, id]); };
+/** Forget the menu being closed: m.go has closed it, but Floats still holds it until its fade is out, and the write that follows removes the row anchoring its popup — a closing draw would then notify that dead view. @param {SideView} view */
+const forgetMenu = view => { const slot = view.floats?.current?.slot; if (slot) view.floats.forget(slot); };
+/** Hide a provider from its row's menu: the latest hidden ids are read when acted on, the others stand, and hiding an already hidden one writes nothing. Display only — no refresh is asked. @param {SideView} view @param {string} id */
+const hideQuota = (view, id) => { forgetMenu(view); const ids = hiddenIds(); if (!ids.includes(id)) setHiddenQuotas([...ids, id]); };
+/** Hide one window from its unfolded row's menu, the same way: latest ids at action time, the others (a stale pair included) stand, an already hidden one writes nothing. Shutting the last shown window takes the provider's row with it. @param {SideView} view @param {string} provider @param {string} window */
+const hideQuotaWindow = (view, provider, window) => { forgetMenu(view); const id = quotaWindowId(provider, window), ids = hiddenWindowIds(); if (!ids.includes(id)) setHiddenQuotaWindows([...ids, id]); };
 /** Folded, the gauge isn't drawn: a limit crossed shows as a mark. @param {SideView} view @param {boolean | undefined} past @returns {Partial<RowSpec>} */
 const mark = (view, past) => view.rail ? { state: past ? "modified" : null } : {};
 /** Why there is nothing newer. @param {string} key @param {Ill} ill @returns {RowSpec} */
@@ -29,8 +33,8 @@ const reason = (key, ill) => ({ key: `${key}-ill`, lv: 1, icon: "unplug", name: 
 /** Keep the age beside a stale gauge; the tooltip names the window or measure. @param {Ill} ill @param {string} [value] */
 const said = (ill, value = "") => ill.gone ? "no reading" : value ? `${value} · ${ill.age.replace(" min", "m")}` : ill.age;
 
-/** @param {SideView} view @param {string[]} hidden @returns {RowSpec[]} */
-function quotaRows(view, hidden) {
+/** @param {SideView} view @param {string[]} hidden @param {string[]} hiddenWindows @returns {RowSpec[]} */
+function quotaRows(view, hidden, hiddenWindows) {
   const value = /** @type {any} */ (shared("kanade.quota")), now = Date.now();
   if (!isOn("quota") || value?.v !== 1 || !Array.isArray(value.providers)) return [];
   return value.providers.flatMap((/** @type {any} */ p) => {
@@ -38,10 +42,14 @@ function quotaRows(view, hidden) {
     if (hidden.includes(p.id)) return [];
     const key = `q-${p.id}`, open = Boolean(view.open[key]), ill = illOf(p.failed), windows = ill?.gone ? [] : /** @type {Window[]} */ (p.windows);
     // Past its end, a window is full again: its figure was that of the one before.
-    const over = (/** @type {Window} */ w) => w.resets !== null && w.resets * 1000 <= now, live = windows.filter(w => !over(w));
+    const over = (/** @type {Window} */ w) => w.resets !== null && w.resets * 1000 <= now;
+    // A visible window keeps its row even after reset. With none visible, only a failure has something to say.
+    const kept = windows.filter(w => !hiddenWindows.includes(quotaWindowId(p.id, w.id)));
+    if (!ill && !kept.length) return [];
+    const live = kept.filter(w => !over(w));
     // The main one speaks for the others, unless another runs out.
     const low = live.filter(w => w.left <= LEFT).sort((a, b) => a.left - b.left)[0], speaks = low ?? live[0], first = speaks === windows[0];
-    const text = !speaks ? windows.length ? "just reset" : "" : first ? `${speaks.left}% left` : `${speaks.name} ${speaks.left}% left`;
+    const text = !speaks ? ill ? "" : "just reset" : first ? `${speaks.left}% left` : `${speaks.name} ${speaks.left}% left`;
     // Until a window comes back, said the same on hover and unfolded: rounded up to the minute, two units at most ("1 h 30 min", "2 d 4 h").
     const until = (/** @type {Window} */ w) => w.resets === null ? 0 : Math.max(1, Math.ceil((w.resets * 1000 - now) / 60_000));
     const til = (/** @type {Window} */ w) => {
@@ -80,11 +88,11 @@ function quotaRows(view, hidden) {
       } }),
     };
     if (!open) return [row];
-    return [row, ...(ill ? [reason(key, ill)] : []), ...windows.map(w => {
+    return [row, ...(ill ? [reason(key, ill)] : []), ...kept.map(w => {
       // What the row above says isn't said twice.
       const told = w === speaks && !ill, duration = w.left < 100 ? til(w) : "";
       const detail = over(w) ? "just reset" : !duration ? `${w.left}% left` : told ? `full in ${duration}` : `${w.left}% · ${duration}`;
-      return /** @type {RowSpec} */ ({ key: `${key}-${w.id}`, lv: 1, icon: /hour/.test(w.name) ? "hourglass" : "calendar-clock", name: w.name, ink: ill ? "low" : "rest", detail, gauge: told || over(w) ? null : gaugeOf(w.left, LEFT) });
+      return /** @type {RowSpec} */ ({ key: `${key}-${w.id}`, lv: 1, icon: /hour/.test(w.name) ? "hourglass" : "calendar-clock", name: w.name, ink: ill ? "low" : "rest", detail, gauge: told || over(w) ? null : gaugeOf(w.left, LEFT), menu: () => ({ label: w.name, rows: m => [{ key: "hide-window", icon: "eye-off", name: "Hide window", act: m.go(() => hideQuotaWindow(view, p.id, w.id)) }] }) });
     })];
   });
 }
@@ -155,16 +163,16 @@ const last = new WeakMap();
 
 /** Both pointer holds must release on the same explicit changes. @param {SideView} view */
 export function footState(view) {
-  const hidden = hiddenIds();
+  const hidden = hiddenIds(), hiddenWindows = hiddenWindowIds();
   // Fold hidden rows before recording the pointer hold, so the first click after restoring opens them.
   for (const id of hidden) delete view.open[`q-${id}`];
-  return { hidden, sign: JSON.stringify([view.rail, view.open, hidden]) };
+  return { hidden, hiddenWindows, sign: JSON.stringify([view.rail, view.open, hidden, hiddenWindows]) };
 }
 
 /** Its rows, from top to bottom; none when nothing was measured. @param {SideView} view @returns {RowSpec[]} */
-export function footRows(view, { hidden, sign } = footState(view)) {
+export function footRows(view, { hidden, hiddenWindows, sign } = footState(view)) {
   // A small gap before the machine when the quotas stand above it: two groups, not one list.
-  const all = [...quotaRows(view, hidden), ...machineRows(view)], now = all.filter((row, i) => all.findIndex(x => x.key === row.key) === i).map((row, i) => row.key === "machine" && i > 0 ? { ...row, gap: 6 } : row), was = last.get(view);
+  const all = [...quotaRows(view, hidden, hiddenWindows), ...machineRows(view)], now = all.filter((row, i) => all.findIndex(x => x.key === row.key) === i).map((row, i) => row.key === "machine" && i > 0 ? { ...row, gap: 6 } : row), was = last.get(view);
   // Under the pointer the column keeps its rows (column.js): one whose measure is gone, on another machine say, keeps its place and nothing else.
   const gone = view.nav.inside && was?.sign === sign ? was.rows.filter(row => !now.some(x => x.key === row.key)).map(({ key, lv, icon, name }) => /** @type {RowSpec} */ ({ key, lv, icon, name, ink: "low", detail: "gone" })) : [];
   const rows = [...now, ...gone];

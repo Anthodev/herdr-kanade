@@ -15,10 +15,10 @@ const { choices, choose, changed, keysOf, modeNow, setMode, setTheme, themeNow, 
 const { columnChanged, columnOf, columnReset, modsBack, moved, reordered, rightBack, sameFrom, turned } = await import(`${from}column.js`);
 const { familiesFor } = await import(`${from}font-section.js`), { rowsIn, sectionsNow } = await import(`${from}sections.js`);
 const { OPTIONS, SECTIONS } = await import(`${from}options.js`), { MODS } = await import(`${from}mods.js`);
-const { detectedQuotas, setHiddenQuotas } = await import(`${from}quota-hidden.js`);
+const { detectedQuotas, hiddenWindowIds, quotaWindowId, setHiddenQuotas } = await import(`${from}quota-hidden.js`);
 const quotaOf = providers => { host.shared["kanade.quota"] = { v: 1, providers }; };
-const detected = () => quotaOf([{ id: "codex", name: "Codex" }, { id: "claude", name: "Claude Code" }, { id: "future-one", name: "Future <One>" }]);
-const HIDDEN = "kanade.side.hiddenQuotas";
+const detected = () => quotaOf([{ id: "codex", name: "Codex", windows: [{ id: "codex:primary", name: "5 hours" }, { id: "codex:secondary", name: "Week" }] }, { id: "claude", name: "Claude Code", windows: [{ id: "session", name: "5 hours" }] }, { id: "future-one", name: "Future <One>", windows: [] }]);
+const HIDDEN = "kanade.side.hiddenQuotas", HWINDOWS = "kanade.side.hiddenQuotaWindows";
 
 const FILE = "/app/settings.json", found = { v: 1, mods: [{ id: "reviews", name: "Reviews", overlay: false, author: "Ines M." }, { id: "ports", name: "Ports", overlay: false }, { id: "pop", name: "Pop", overlay: true }] };
 const file = () => JSON.parse(host.files[FILE] ?? "{}"), right = (page = {}, low = {}) => ({ v: 1, open: true, page, low });
@@ -161,7 +161,7 @@ test("quotas in Spaces: only the detected providers listed under Quotas, shown b
   detected();
   const found = detectedQuotas(), at = keysOf("spaces").indexOf("mod:quota");
   assert.deepEqual(found.map(p => p.id), ["codex", "claude", "future-one"], "in the summary's order, a future provider included without any list here");
-  assert.deepEqual(keysOf("spaces").slice(at, at + 4), ["mod:quota", ...found.map(p => `quota:${p.id}`)]);
+  assert.deepEqual(keysOf("spaces").slice(at, at + 7), ["mod:quota", "quota:codex", `quota-window:${quotaWindowId("codex", "codex:primary")}`, `quota-window:${quotaWindowId("codex", "codex:secondary")}`, "quota:claude", `quota-window:${quotaWindowId("claude", "session")}`, "quota:future-one"], "each provider, then its windows");
   for (const key of keysOf("spaces")) assert.ok(rowsIn("spaces", win()).some(r => r.key === (key.startsWith("mod:") ? `m-${key.slice(4)}` : `o-${key}`)), key);
   const row = id => rowsIn("spaces", win()).find(r => r.key === `o-quota:${id}`);
   assert.deepEqual(found.map(p => [row(p.id).key, row(p.id).lv, row(p.id).icon, row(p.id).name, row(p.id).detail, row(p.id).check]),
@@ -229,6 +229,69 @@ test("quotas: a Spaces reset shows the detected ones, its undo re-hides only tho
   assert.equal(host.writes ?? 0, writes, "a second undo does nothing, and writes nothing");
   toDefault(["quota:future-one"]); setHiddenQuotas(["claude", "codex", "ghost"]);
   assert.equal(host.writes ?? 0, writes, "nothing to change writes nothing");
+});
+test("quota windows in Spaces: under their provider, shown by default, toggled on their own", () => {
+  detected();
+  const row = wid => rowsIn("spaces", win()).find(r => r.key === `o-quota-window:${wid}`);
+  const primary = row(quotaWindowId("codex", "codex:primary"));
+  assert.deepEqual([primary.lv, primary.icon, primary.name, primary.detail, primary.check], [2, "eye", "5 hours", "Visible", true]);
+  assert.equal(row(quotaWindowId("codex", "codex:secondary")).name, "Week");
+  assert.equal(rowsIn("spaces", win()).filter(r => r.key.startsWith("o-quota-window:future-one")).length, 0, "a provider without windows lists none");
+  primary.act(cx);
+  assert.deepEqual([host.shared[HWINDOWS], changed(`quota-window:${quotaWindowId("codex", "codex:primary")}`)], [[quotaWindowId("codex", "codex:primary")], true]);
+  assert.deepEqual([row(quotaWindowId("codex", "codex:primary")).detail, row(quotaWindowId("codex", "codex:primary")).check, row(quotaWindowId("codex", "codex:primary")).icon], ["Hidden", false, "eye-off"]);
+  assert.deepEqual([host.shared[HIDDEN], row(quotaWindowId("codex", "codex:secondary")).check], [undefined, true], "the provider and the other window stand");
+  row(quotaWindowId("codex", "codex:primary")).act(cx);
+  assert.deepEqual([host.shared[HWINDOWS], row(quotaWindowId("codex", "codex:primary")).detail], [[], "Visible"]);
+});
+test("quota windows: under a hidden provider the row says so, cannot be toggled, and its own choice stands", () => {
+  detected();
+  const row = wid => rowsIn("spaces", win()).find(r => r.key === `o-quota-window:${wid}`), wid = quotaWindowId("codex", "codex:primary");
+  row(wid).act(cx);
+  rowsIn("spaces", win()).find(r => r.key === "o-quota:codex").act(cx);
+  const under = row(wid);
+  assert.deepEqual([under.detail, under.check, under.act], ["With provider", false, undefined]);
+  assert.match(under.desc, /provider is hidden/);
+  assert.deepEqual(host.shared[HWINDOWS], [wid], "the window's own hiding is kept under the provider's");
+  rowsIn("spaces", win()).find(r => r.key === "o-quota:codex").act(cx);
+  assert.deepEqual([row(wid).detail, row(wid).check], ["Hidden", false], "the provider back: the window is hidden still, on its own");
+  host.shared[HIDDEN] = ["codex"];
+  assert.deepEqual([row(quotaWindowId("codex", "codex:secondary")).detail, row(quotaWindowId("codex", "codex:secondary")).check], ["With provider", false], "even a shown window reads as hidden with its provider — never as visible");
+});
+test("quota windows: a Spaces reset shows provider and windows; its undo re-hides only those still shown", async () => {
+  detected();
+  host.shared[HIDDEN] = ["claude", "ghost"];
+  host.shared[HWINDOWS] = [quotaWindowId("codex", "codex:primary"), quotaWindowId("ghost", "w")];
+  reset("spaces", "Spaces"); await follow();
+  assert.deepEqual([host.shared[HIDDEN], host.shared[HWINDOWS]], [["ghost"], [quotaWindowId("ghost", "w")]], "shown, undetected choices kept");
+  assert.ok(!keysOf("spaces").some(changed));
+  rowsIn("spaces", win()).find(r => r.key === `o-quota-window:${quotaWindowId("claude", "session")}`).act(cx);
+  await takeBack(); await follow();
+  assert.deepEqual(host.shared[HIDDEN], ["ghost", "claude"], "the provider re-hidden");
+  assert.deepEqual(host.shared[HWINDOWS], [quotaWindowId("ghost", "w"), quotaWindowId("claude", "session"), quotaWindowId("codex", "codex:primary")], "the window re-hidden beside the one hidden since");
+});
+test("quota windows: a gone window loses its row, not its choice", () => {
+  detected();
+  const row = wid => rowsIn("spaces", win()).find(r => r.key === `o-quota-window:${wid}`), wid = quotaWindowId("codex", "codex:primary");
+  row(wid).act(cx);
+  quotaOf([{ id: "codex", name: "Codex", windows: [{ id: "codex:secondary", name: "Week" }] }]);
+  assert.equal(row(wid), undefined, "gone: no row");
+  assert.deepEqual(hiddenWindowIds(), [wid], "its choice is kept");
+  row(quotaWindowId("codex", "codex:secondary")).act(cx);
+  assert.deepEqual(host.shared[HWINDOWS], [wid, quotaWindowId("codex", "codex:secondary")], "toggling another keeps it");
+  detected();
+  assert.deepEqual([row(wid).detail, row(wid).check], ["Hidden", false], "back: hidden again, without being asked");
+});
+test("a hidden window's row offers its default by pointer, key and menu", () => {
+  detected();
+  const row = () => rowsIn("spaces", win()).find(r => r.key === `o-quota-window:${quotaWindowId("codex", "codex:primary")}`);
+  for (const back of [r => r.acts[0].act(cx) && r.acts[0].id, r => { r.keys.delete(cx); }, r => { r.keys.backspace(cx); }, r => { r.menu.rows({ go: f => f })[0].act(cx); }]) {
+    host.shared[HWINDOWS] = [quotaWindowId("codex", "codex:primary")];
+    const r = row();
+    assert.deepEqual([r.acts[0].icon, r.acts[0].name, Boolean(r.keys.delete && r.keys.backspace), r.menu.rows({ go: f => f })[0].detail], ["rotate-ccw", "Back to default", true, "Del"]);
+    back(r);
+    assert.deepEqual([host.shared[HWINDOWS], row().acts], [[], undefined], "shown again, in every way");
+  }
 });
 test("a window dropped too low opens where a few rows can be used, whatever the height", async () => {
   const { lowest } = await import(`${from}window.js`); assert.equal(lowest(900), 628); assert.ok(lowest(700) < lowest(900)); assert.equal(lowest(200), 0);
