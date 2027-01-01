@@ -666,6 +666,8 @@ export class Updater {
       return false;
     }
     const alive = await shell.applyRunning(this.#io.exec, `${found.dir}/pid`);
+    // apply.sh takes the PID lock before its preflight checks write the first state.
+    if (alive && found.journal.state === "staged" && found.journal.launched) return true;
     const step = resumeAction(found.journal, { pidAlive: alive, installed: this.#base.version });
     switch (step.action) {
       case "continue": return this.#continue(found, step.step);
@@ -714,7 +716,17 @@ export class Updater {
   /** A detached launcher may not have reached apply.sh's PID lock yet. @param {Journal} journal */
   #launchPending(journal) {
     const age = this.#io.now() - Date.parse(String(journal.launched));
-    return age >= 0 && age < LAUNCH_GRACE_MS;
+    // Allow a small backward clock adjustment without waiting indefinitely on a future date.
+    return Math.abs(age) < LAUNCH_GRACE_MS;
+  }
+
+  /** Reclaim the handoff only to act, not while waiting for the swapped-in copy. @param {Found} found */
+  async #claimLaunch(found) {
+    // apply.sh may have finished between reading its state and probing its PID. Let the next tick
+    // decide from a fresh snapshot if either the script or another updater made progress.
+    const current = await this.#readJournal(found.dir);
+    if (!current || current.text !== found.text || current.script !== found.script) return false;
+    return this.#handOff(null);
   }
 
   /** apply.sh was started but never wrote a state: it refused (nothing changed) or didn't run. @param {Found} found */
@@ -722,6 +734,7 @@ export class Updater {
     const exit = (await this.#io.readText(`${found.dir}/exit`).catch(() => null))?.trim() ?? null;
     if (exit === null && this.#launchPending(found.journal)) return true;
     const error = (await this.#io.readText(`${found.dir}/error`).catch(() => null))?.trim();
+    if (!(await this.#claimLaunch(found))) return true;
     await this.#abort(found, error || (exit ? `apply.sh ended with "${exit}"` : "apply.sh did not start"), true);
     return true;
   }
@@ -788,16 +801,15 @@ export class Updater {
   /** apply.sh resume / rollback after it died mid-swap; reported stuck after MAX_LAUNCHES. @param {Found} found */
   async #relaunch(found, command) {
     const exit = `${found.dir}/exit`;
-    const ended = (await this.#io.readText(exit)) !== null;
-    // apply.sh may have finished between reading its state and probing its PID. Let the next tick
-    // decide from a fresh snapshot if either the script or another updater made progress.
-    const current = await this.#readJournal(found.dir);
-    if (!current || current.text !== found.text || current.script !== found.script) return;
+    const result = await this.#io.readText(exit);
     const journal = found.journal;
+    // The swap's launcher can still write its exit after Undo has cleared it.
+    const ended = result !== null && (!journal.undo || result.startsWith(`${command} `));
     if (!ended && this.#launchPending(journal)) return this.#showRunning(found);
+    if (!(await this.#claimLaunch(found))) return;
     if (journal.attempts >= MAX_LAUNCHES) return this.#stuck(found);
     // Consume the previous exit before recording a new launch: launch.sh clears it too late.
-    if (ended) await this.#io.remove(exit);
+    if (result !== null) await this.#io.remove(exit);
     const saved = await this.#save(found, transition(journal, journal.state, { attempts: journal.attempts + 1, launched: this.#iso() }));
     if (!(await this.#handOff(journal.id))) return;
     await shell.launch(this.#io.exec, found.dir, command);
@@ -1512,6 +1524,7 @@ export class Updater {
       this.#io.notify({ title: `${PROJECT.title} doesn't move this checkout`, body, level: "warning" });
       return;
     }
+    if (!(await this.#claimLaunch(done))) return this.#tellBusy();
     const exit = `${done.dir}/exit`;
     if ((await this.#io.readText(exit)) !== null) await this.#io.remove(exit);
     await this.#save(done, transition(journal, "done", { undo: true, settled: false, launched: this.#iso() }));

@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- fix(update): prevent duplicate recovery launches during swaps and rollbacks
+- fix(update): guard recovery against stale locks and late exit signals
 
 ## [0.2.0] - 2027-01-01
 
@@ -18,6 +18,7 @@
 ### Fixes
 
 - fix(tabs): close tabs in one click and confirm before closing a space ([1d1e7331ed5c](https://github.com/Anthodev/herdr-kanade/commit/1d1e7331ed5c60a6f39c8b992ffe6a04607ab5c9d251be6b999cf319c461cc53))
+- fix(update): prevent duplicate recovery launches during swaps and rollbacks ([c4e4307ddf5d](https://github.com/Anthodev/herdr-kanade/commit/c4e4307ddf5df74b1d5b47166af30ea1382f7f9da894cfe3bdd664521b7c8da8))
 
 Full changelog: [v0.1.0...v0.2.0](https://github.com/Anthodev/herdr-kanade/compare/v0.1.0...v0.2.0)
 
