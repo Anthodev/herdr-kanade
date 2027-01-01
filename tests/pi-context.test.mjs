@@ -23,7 +23,7 @@ const manager = Symbol.for("pi-subagents:manager");
 function fixture(t, options = {}) {
   const home = mkdtempSync(join(tmpdir(), "kanade-context-"));
   const dir = join(home, ".cache/herdr-kanade/context/pi"), dest = join(dir, "t1.json");
-  const env = { HOME: home, PI_SUBAGENTS_TEMP_ROOT: home, HC_TERMINAL_ID: "t1", PI_SUBAGENT_CHILD: "", PI_JAR_SUBAGENT_NAME: "", KANADE_PI_STOP: "", ...options.env };
+  const env = { HOME: home, PI_SUBAGENTS_TEMP_ROOT: home, HC_TERMINAL_ID: "t1", PI_SUBAGENT_CHILD: "", PI_JAR_SUBAGENT_NAME: "", PI_JAR_CHILD: "", KANADE_PI_STOP: "", ...options.env };
   const saved = Object.keys(env).map(key => [key, process.env[key]]);
   Object.assign(process.env, env);
   assert.equal(homedir(), home);
@@ -87,7 +87,7 @@ test("private v1 terminal file drives the gauge and live session; reload never r
   assert.equal(raw(), "new owner");
 });
 
-for (const options of [{ mode: "rpc" }, { mode: "print" }, { env: { HC_TERMINAL_ID: "../outside" } },
+for (const options of [{ mode: "print" }, { env: { HC_TERMINAL_ID: "../outside" } },
   { env: { HC_TERMINAL_ID: "" } }, { env: { PI_SUBAGENT_CHILD: "1" } }]) {
   test("not a terminal owner: " + JSON.stringify(options), t => {
     const { dir } = fixture(t, options);
@@ -481,8 +481,9 @@ test("hidden workflow runners never return as process rows, even between steps o
   t.after(() => { delete host.exec; });
   const second = { ...agent, address: "t2", pid: unrelated + 1 };
   const scan = (snapshot, extra = []) => {
-    const other = { v: 1, terminal: "t2", pid: second.pid, groupPids: [unrelated] };
-    context = ["A 1000", proc(process.pid, 1), proc(group, process.pid), proc(second.pid, 1), ...extra,
+    const now = Math.floor(Date.now() / 1000);
+    const other = { v: 1, terminal: "t2", pid: second.pid, at: now * 1000, groupPids: [unrelated] };
+    context = ["A " + now, "B " + (now - 60) + " 100", proc(process.pid, 1), proc(group, process.pid), proc(second.pid, 1), ...extra,
       "T t1 " + snapshot, "T t2 " + JSON.stringify(other)].join("\n");
     return find(null, [agent, second], [], known);
   };
@@ -554,9 +555,11 @@ test("tintinweb lifecycle keeps parentage, ignores descriptions and does not gra
 test("a replaced tintinweb record invalidates an outstanding stop even when its id was reused", t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { bus, rows, dir } = fixture(t, { env: { KANADE_PI_STOP: "1" } });
-  let record = { id: "a1", type: "worker", startedAt: 123, status: "running", isBackground: true, outputFile: "/fake/" + session + "/tasks/a1.output" };
+  let record = { id: "a1", type: "worker", depth: 1, startedAt: 123, status: "running", isBackground: true, outputFile: "/fake/" + session + "/tasks/a1.output" };
   globalThis[manager] = { getRecord: () => record };
   t.after(() => { delete globalThis[manager]; });
+  stopSupport(bus, () => [record]);
+  bus.emit("subagents:ready");
   bus.emit("subagents:started", record);
   const path = join(dir, ".stop-" + rows()[0].slot.channel, "request"), { nonce } = JSON.parse(readFileSync(path, "utf8"));
   let requests = 0;
@@ -572,9 +575,11 @@ test("a replaced tintinweb record invalidates an outstanding stop even when its 
 test("only an opted-in, still-owned detached tintinweb agent can answer the existing local stop protocol", async t => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 50_000 });
   const { bus, rows, home, dir } = fixture(t, { env: { KANADE_PI_STOP: "1" } });
-  const record = { id: "a1", type: "worker", startedAt: 123, status: "running", outputFile: "/fake/" + session + "/tasks/a1.output" };
+  const record = { id: "a1", type: "worker", depth: 1, startedAt: 123, status: "running", outputFile: "/fake/" + session + "/tasks/a1.output" };
   globalThis[manager] = { getRecord: () => record };
   t.after(() => { delete globalThis[manager]; });
+  stopSupport(bus, () => [record]);
+  bus.emit("subagents:ready");
   bus.emit("subagents:started", record);
   assert.equal(rows()[0].slot, undefined);
   record.isBackground = true;
@@ -648,4 +653,546 @@ test("tintinweb: agent called workflow is an agent, structural wrappers omitted,
     ["pi:t1:labelled", "t1", "workflow", "workflow"],
     ["pi:t1:named", "t1", "Genuine tintin workflow", "workflow"],
   ]);
+});
+
+const lifecycle = "task:subagent:lifecycle";
+const listEvent = "subagents:rpc:list";
+const needs = { activity: { state: "needs_attention" } };
+
+function managerReply(bus, request, agents) {
+  bus.emit(listEvent + ":reply:" + request.requestId, { success: true, data: { agents } });
+}
+
+function stopSupport(bus, records) {
+  bus.on("subagents:rpc:ping", ({ requestId }) => bus.emit("subagents:rpc:ping:reply:" + requestId, {
+    success: true, data: { version: 2, features: ["list", "owned-lifecycle", "stop-settles"] },
+  }));
+  bus.on(listEvent, request => managerReply(bus, request, records()));
+}
+
+test("snapshot attention reaches direct runs, internal self steps and independently reported workflow children", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    for (const id of ["direct", "self", "worker", "queued"]) background(root, id).status([{ agent: id, status: "running" }]);
+    background(root, "workflow", "workflow").status([{ workflowKey: "lane", runId: "worker", status: "running", agent: "worker" }]);
+    bus.on(requestEvent, request => requests.push(request));
+  } });
+  const wf = { ...runNode("workflow"), kind: "workflow", children: [{ ...runNode("lane"), kind: "step", runId: "worker" }] };
+  reply(bus, requests.shift(), [
+    { ...runNode("worker"), ...needs }, { ...runNode("direct"), ...needs },
+    { ...runNode("self"), children: [{ ...runNode("step:0"), kind: "step", ...needs }] },
+    wf, { ...runNode("queued"), state: "queued", ...needs },
+  ]);
+  assert.deepEqual(snapshot().subagents.map(r => [r.id, r.status]).sort(), [
+    ["v1:direct", "blocked"], ["v1:queued", "idle"], ["v1:self", "blocked"], ["v1:workflow/lane", "blocked"],
+  ]);
+});
+
+test("nested inventory under an owned root follows missing status files, terminal links and cycles with a node budget", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    background(root, "root").status([{ agent: "worker", status: "running" }]);
+    bus.on(requestEvent, request => requests.push(request));
+  } });
+  const root = runNode("root");
+  let node = root;
+  for (let i = 0; i < 15; i++) {
+    node.children = [{ ...runNode("n" + i), agent: "worker", state: i === 13 ? "complete" : "running" }];
+    node = node.children[0];
+  }
+  Object.assign(node, needs, { children: [root] });
+  reply(bus, requests.shift(), [root]);
+  const rows = snapshot().subagents;
+  assert.equal(rows.length, 15);
+  assert.equal(rows.at(-1).parent, rows.at(-2).id);
+  assert.equal(rows.at(-1).status, "blocked");
+  bus.emit("subagent:jobs-changed", {});
+  root.children = Array.from({ length: 2000 }, (_, i) => ({ ...runNode("extra" + i), agent: "worker" }));
+  reply(bus, requests.shift(), [root]);
+  assert.equal(snapshot().subagents.length, 400);
+});
+
+test("a completed root and its self step keep a blocked descendant through inventory and reload", t => {
+  const requests = [];
+  let b;
+  const { bus, send, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    b = background(root, "b");
+    b.status([{ agent: "worker", status: "running" }]);
+    background(root, "foreign").status([], { sessionId: "other", state: "complete" });
+    bus.on(requestEvent, request => requests.push(request));
+  } });
+  const tree = (id, state) => ({ ...runNode(id), state, children: [
+    { ...runNode("step:0"), kind: "step", state, children: [{ ...runNode(id + "-child"), agent: "scout", ...needs }] },
+  ] });
+  reply(bus, requests.shift(), [tree("b", "running")]);
+  const [parent, child] = snapshot().subagents;
+  assert.equal(child.parent, parent.id);
+  const check = () => assert.deepEqual(snapshot().subagents.map(r => [r.id, r.parent, r.status]),
+    [["v1:b-child", undefined, "blocked"]]);
+  bus.emit("subagent:async-complete", { runId: "b", sessionId: session });
+  check();
+  b.status([], { state: "complete" });
+  const inventory = () => reply(bus, requests.shift(), [tree("b", "complete"), tree("foreign", "complete"), tree("unknown", "complete")]);
+  bus.emit("subagent:jobs-changed");
+  inventory();
+  check();
+  send("session_shutdown", { reason: "reload" });
+  send("session_start", { reason: "reload" });
+  bus.emit("subagent:async-complete", { runId: "unknown" });
+  inventory();
+  check();
+});
+
+test("a completed run restored separately links its self step's child to the live ancestor", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    background(root, "a").status([{ agent: "worker", status: "running" }]);
+    background(root, "b").status([], { state: "complete", parentWorkflowRunId: "a" });
+    bus.on(requestEvent, request => requests.push(request));
+  } });
+  reply(bus, requests.shift(), [
+    { ...runNode("b"), state: "complete", children: [
+      { ...runNode("step:0"), kind: "step", state: "complete", children: [{ ...runNode("c"), agent: "scout", ...needs }] },
+    ] }, runNode("a"),
+  ]);
+  assert.deepEqual(snapshot().subagents.map(r => [r.id, r.parent, r.status]), [
+    ["v1:a", undefined, "working"], ["v1:c", "v1:a", "blocked"],
+  ]);
+});
+
+test("nested materialized workflows retain descendants after their parent exits; reused id starts clean", t => {
+  const { home, bus, snapshot } = fixture(t);
+  const a = background(home, "a", "workflow"), b = background(home, "b", "workflow"), c = background(home, "c");
+  const named = name => ({ workflow: { resource: { invocation: "named", name } } });
+  a.status([{ workflowKey: "lane", runId: "b", status: "running", label: "Middle" }], named("Outer"));
+  b.status([{ workflowKey: "leaf", runId: "c", status: "running", label: "Inner" }], named("Middle"));
+  c.status([{ agent: "scout", status: "running", activityState: "needs_attention" }]);
+  for (const job of [c, b, a]) bus.emit("subagent:async-started", job.start);
+  const [outer, middle, leaf] = snapshot().subagents;
+  assert.equal(leaf?.parent, middle.id);
+  assert.equal(leaf.status, "blocked");
+  bus.emit("subagent:async-complete", { runId: "b" });
+  assert.deepEqual(snapshot().subagents, [outer, { ...leaf, parent: outer.id }]);
+  bus.emit("subagent:async-complete", { runId: "c" });
+  bus.emit("subagent:async-started", { id: "c", mode: "single", agent: "other", sessionId: session });
+  assert.deepEqual(snapshot().subagents.map(r => [r.name, r.status]), [["Outer", "working"], ["other", "working"]]);
+});
+
+test("a reused run ID cannot inherit a previous workflow lane or transcript", t => {
+  const requests = [];
+  const { home, bus, snapshot } = fixture(t, { setup(_, bus) { bus.on(requestEvent, request => requests.push(request)); } });
+  const wf = background(home, "w", "workflow"), child = background(home, "c");
+  const info = { workflow: { resource: { invocation: "named", name: "Outer" } } };
+  const old = { workflowKey: "k", runId: "c", label: "Old", agent: "old", sessionFile: "/old.jsonl", status: "running" };
+  wf.status([old], info);
+  bus.emit("subagent:async-started", wf.start);
+  bus.emit("subagent:async-started", child.start);
+  reply(bus, requests.shift(), []);
+  const inventory = () => {
+    bus.emit("subagent:jobs-changed");
+    reply(bus, requests.shift(), [{ ...runNode("w"), kind: "workflow",
+      children: [{ ...runNode("k"), kind: "step", runId: "c" }] }, runNode("c")]);
+  };
+  inventory();
+  const [outer, previous] = snapshot().subagents;
+  assert.equal(previous.file, "/old.jsonl");
+  bus.emit("subagent:async-complete", { runId: "c" });
+  child.status([{ agent: "new", status: "running", sessionFile: "/new.jsonl" }]);
+  bus.emit("subagent:async-started", child.start);
+  const current = { id: "v1:c", name: "new", type: "new", status: "working", file: "/new.jsonl" };
+  assert.deepEqual(snapshot().subagents, [outer, current]);
+  wf.status([old], { ...info, pid: 987 });
+  inventory();
+  assert.deepEqual(snapshot().subagents, [{ ...outer, runnerPid: 987 }, current]);
+});
+
+test("replacing the run in a workflow lane clears its previous title, status and file", t => {
+  const { home, bus, snapshot } = fixture(t);
+  const wf = background(home, "w", "workflow");
+  const step = { workflowKey: "k", status: "running" };
+  wf.status([{ ...step, runId: "c", label: "Old", agent: "old", sessionFile: "/old.jsonl", ...needs }]);
+  bus.emit("subagent:async-started", wf.start);
+  const [previous] = snapshot().subagents;
+  assert.equal(previous.status, "blocked");
+  wf.status([{ ...step, runId: "d", agent: "new" }], {
+    workflow: { trace: [{ operation: "run", key: "k", runId: "c", label: "Old" }] },
+  });
+  bus.emit("subagent:jobs-changed");
+  assert.deepEqual(snapshot().subagents, [{ id: previous.id, type: "new", name: "new", status: "working" }]);
+});
+
+test("a workflow snapshot can replace a lane before the status file catches up", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    background(root, "w", "workflow").status([{ workflowKey: "k", agent: "old", runId: "c",
+      label: "Old", status: "running", sessionFile: "/old.jsonl" }]);
+    bus.on(requestEvent, request => requests.push(request));
+  } });
+  const inventory = (runId, agent) => reply(bus, requests.shift(), [
+    { ...runNode("w"), kind: "workflow", children: [{ ...runNode("k"), kind: "step", runId, agent }] },
+  ]);
+  inventory("c", "old");
+  assert.equal(snapshot().subagents[0].file, "/old.jsonl");
+  bus.emit("subagent:jobs-changed");
+  inventory("d", "new");
+  assert.deepEqual(snapshot().subagents, [{ id: "v1:w/k", type: "new", name: "new", status: "working" }]);
+});
+
+test("a named workflow leaves attention when its status and snapshot return to active", t => {
+  const requests = [];
+  let wf;
+  const { bus, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    wf = background(root, "w", "workflow");
+    bus.on(requestEvent, request => requests.push(request));
+  } });
+  const update = activity => wf.status([], { workflow: { resource: { invocation: "named", name: "Outer" } }, activity });
+  const node = { ...runNode("w"), kind: "workflow" };
+  update(needs.activity);
+  reply(bus, requests.shift(), [{ ...node, ...needs }]);
+  assert.equal(snapshot().subagents[0].status, "blocked");
+  update({ state: "active" });
+  bus.emit("subagent:jobs-changed");
+  reply(bus, requests.shift(), [node]);
+  assert.equal(snapshot().subagents[0].status, "working");
+});
+
+test("a silent status RPC retries, obsolete requests cannot overwrite newer lifecycle events", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    background(root, "active").status([{ agent: "worker", status: "running" }]);
+    bus.on(requestEvent, request => requests.push(request));
+  } });
+  t.mock.timers.tick(1100);
+  assert.equal(requests.length, 2);
+  reply(bus, requests[1], [runNode("active")]);
+  reply(bus, requests[0], []);
+  assert.equal(snapshot().subagents.length, 1);
+  for (let i = 0; i < 10; i++) bus.emit("subagent:jobs-changed", {});
+  assert.equal(requests.length, 3);
+  reply(bus, requests[2], []);
+  assert.equal(requests.length, 4);
+  assert.equal(snapshot().subagents.length, 1);
+  reply(bus, requests[3], []);
+  assert.deepEqual(snapshot().subagents, []);
+});
+
+test("foreground lifecycle merges by identity, detached outlives tool and turn, interruption removes orphans", t => {
+  const { send, tool, bus, snapshot } = fixture(t);
+  const data = { mode: "foreground", id: "child", agent: "worker", ...privateFields };
+  tool("start", { args: { async: false, agent: "worker", label: "First" } });
+  bus.emit(lifecycle, { ...data, status: "started" });
+  assert.equal(snapshot().subagents.length, 1);
+  const details = { runId: data.id, mode: "single" };
+  tool("update", { partialResult: { details: { ...details, progress: [{ agent: "worker", sessionFile: "/s/job.jsonl" }] } } });
+  assert.equal(snapshot().subagents.length, 1);
+  tool("end", { result: { details: { ...details, results: [{ detached: true }] } } });
+  bus.emit(lifecycle, { ...data, id: "orphan", status: "started" });
+  assert.equal(snapshot().subagents.length, 2);
+  send("agent_end");
+  assert.deepEqual(snapshot().subagents.map(r => [r.name, r.file]), [["First", "/s/job.jsonl"]]);
+  bus.emit(lifecycle, { ...data, status: "failed" });
+  assert.deepEqual(snapshot().subagents, []);
+});
+
+test("a late detached receipt cannot resurrect a finished foreground launch without progress", t => {
+  const { send, tool, bus, snapshot } = fixture(t);
+  const data = { mode: "foreground", id: "child", agent: "worker" };
+  const start = () => {
+    tool("start", { args: { async: false, agent: "worker" } });
+    bus.emit(lifecycle, { ...data, status: "started" });
+  };
+  const receipt = () => tool("end", { result: { details: { runId: data.id, results: [{ detached: true }] } } });
+  start();
+  bus.emit(lifecycle, { ...data, status: "completed" });
+  receipt();
+  send("agent_end");
+  assert.deepEqual(snapshot().subagents, []);
+  start();
+  receipt();
+  send("agent_end");
+  assert.equal(snapshot().subagents.length, 1);
+});
+
+test("Tintinweb lists with an obsolete generation do not retire a newer agent", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(_, bus) { bus.on(listEvent, request => requests.push(request)); } });
+  const old = { id: "a", type: "old", startedAt: 12, status: "running", sessionFile: "/old.jsonl" };
+  managerReply(bus, requests.shift(), [old]);
+  bus.emit("subagents:started", { id: "a", type: "new", startedAt: 13, status: "running" });
+  const current = snapshot().subagents;
+  for (const info of [old, { ...old, status: "completed", completedAt: 13 }]) {
+    bus.emit("subagents:ready");
+    managerReply(bus, requests.shift(), [info]);
+    assert.deepEqual(snapshot().subagents, current);
+  }
+  bus.emit("subagents:ready");
+  managerReply(bus, requests.shift(), []);
+  assert.deepEqual(snapshot().subagents, []);
+});
+
+test("Tintinweb manager lists recover a missed start, refresh files, reject stale replies and retire missing agents", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(_, bus) { bus.on(listEvent, request => requests.push(request)); } });
+  const info = { id: "agent", type: "helper", status: "running", startedAt: 12, ...privateFields };
+  managerReply(bus, requests.shift(), [info]);
+  assert.equal(snapshot().subagents[0].name, "helper");
+  bus.emit("subagents:usage", { id: info.id });
+  managerReply(bus, requests.shift(), [{ ...info, sessionFile: "/s/ready.jsonl" }]);
+  assert.equal(snapshot().subagents[0].file, "/s/ready.jsonl");
+  bus.emit("subagents:ready");
+  bus.emit("subagents:started", { ...info, startedAt: 13 });
+  managerReply(bus, requests.shift(), []);
+  assert.equal(snapshot().subagents.length, 1);
+  assert.equal(snapshot().subagents[0].file, undefined);
+  bus.emit("subagents:ready");
+  managerReply(bus, requests.shift(), []);
+  assert.deepEqual(snapshot().subagents, []);
+  bus.emit("subagents:ready");
+  bus.emit("subagents:disposed");
+  managerReply(bus, requests.shift(), [info]);
+  assert.deepEqual(snapshot().subagents, []);
+});
+
+test("Tintinweb splices terminal parents and ignores obsolete completion after id reuse", t => {
+  const { bus, snapshot } = fixture(t);
+  const emit = (id, parentAgentId, startedAt = 42) => bus.emit("subagents:started", { id, parentAgentId, startedAt, status: "running" });
+  emit("a"); emit("b", "a"); emit("c", "b");
+  bus.emit("subagents:completed", { id: "b" });
+  assert.equal(snapshot().subagents[1].parent, "a");
+  emit("c", "a", 45);
+  bus.emit("subagents:completed", { id: "c", startedAt: 42 });
+  assert.equal(snapshot().subagents.length, 2);
+});
+
+test("Tintinweb never moves a surviving child to a replacement parent, even on a list refresh", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(_, bus) { bus.on(listEvent, request => requests.push(request)); } });
+  const a = { id: "a", startedAt: 1, status: "running" };
+  const b = { id: "b", parentAgentId: "a", startedAt: 2, status: "running" };
+  const c = { id: "c", parentAgentId: "b", startedAt: 3, status: "running", ...needs };
+  managerReply(bus, requests.shift(), [a, b, c]);
+  const check = () => assert.deepEqual(snapshot().subagents.filter(r => r.id === "c").map(r => [r.parent, r.status]),
+    [["a", "blocked"]]);
+  bus.emit("subagents:completed", b);
+  check();
+  const replacement = { id: "b", startedAt: 4, status: "running" };
+  bus.emit("subagents:started", replacement);
+  check();
+  bus.emit("subagents:ready");
+  managerReply(bus, requests.shift(), [c, replacement, a, { ...c, id: "d", startedAt: 5 }]);
+  check();
+  assert.equal(snapshot().subagents.find(r => r.id === "d").parent, "b");
+});
+
+test("Tintinweb stop requires capability and a fresh unique record, never just a manager entry", t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { bus, rows, dir } = fixture(t, { env: { KANADE_PI_STOP: "1" } });
+  const record = { id: "a1", type: "worker", startedAt: 123, status: "running", depth: 1, isBackground: true, outputFile: "/fake/" + session + "/tasks/a1.output" };
+  globalThis[manager] = { getRecord: () => record };
+  t.after(() => { delete globalThis[manager]; });
+  bus.emit("subagents:started", record);
+  assert.equal(rows()[0].slot, undefined);
+  stopSupport(bus, () => [record, record]);
+  bus.emit("subagents:ready");
+  bus.emit("subagents:started", record);
+  const path = join(dir, ".stop-" + rows()[0].slot.channel, "request"), { nonce } = JSON.parse(readFileSync(path, "utf8"));
+  let requests = 0;
+  bus.on("subagents:rpc:stop", () => requests++);
+  writeFileSync(path, JSON.stringify({ nonce, session, startedAt: 123, address: "pi:t1:a1", at: Date.now(), requestId: "a".repeat(32) }));
+  t.mock.timers.tick(500);
+  assert.equal(requests, 0);
+});
+
+test("session paths allow drive and UNC, but not traversal, device paths or relative files", t => {
+  const { bus, snapshot } = fixture(t);
+  const paths = ["C:\\sessions\\a.jsonl", "\\\\host\\share\\b.jsonl", "/s/c.jsonl", "/s/../x.jsonl", "C:x.jsonl",
+    "\\\\?\\C:\\x.jsonl", "\\\\.\\share\\x.jsonl", "\\\\host\\file.jsonl", "D:\\..\\x.jsonl", "a.jsonl"];
+  paths.forEach((sessionFile, i) => bus.emit("subagents:started", { id: "a" + i, status: "running", sessionFile }));
+  assert.deepEqual(snapshot().subagents.map(r => r.file).filter(Boolean), paths.slice(0, 3));
+});
+
+test("no-session RPC child publishes only bounded message text, refreshes and removes its private dump", t => {
+  const { dir, dest, send, ctx } = fixture(t, { mode: "rpc" });
+  send("session_shutdown");
+  ctx.sessionManager.getSessionFile = () => undefined;
+  const branch = [{ type: "message", message: { role: "assistant", content: [
+    { type: "text", text: "Hello" }, { type: "toolCall", arguments: privateFields }, { type: "thinking", thinking: "SECRET" },
+  ] } }, { type: "custom", data: privateFields }];
+  ctx.sessionManager.getBranch = () => branch;
+  send("session_start");
+  const name = join(dir, "proc-" + process.pid);
+  const sidecar = JSON.parse(readFileSync(name + ".json", "utf8"));
+  assert.equal(existsSync(dest), false);
+  assert.equal(sidecar.file, name + ".jsonl");
+  assert.equal(sidecar.pid, process.pid);
+  assert.ok(sidecar.updatedAt > 0);
+  assert.equal(statSync(sidecar.file).mode & 0o777, 0o600);
+  assert.match(readFileSync(sidecar.file, "utf8"), /Hello/);
+  assert.doesNotMatch(readFileSync(sidecar.file, "utf8"), /SECRET/);
+  branch.push({ type: "message", message: { role: "assistant", content: "Bye" } });
+  send("agent_end");
+  assert.match(readFileSync(sidecar.file, "utf8"), /Bye/);
+  ctx.sessionManager.getSessionFile = () => "/s/now-persisted.jsonl";
+  send("turn_end");
+  assert.equal(existsSync(sidecar.file), false);
+  assert.equal(JSON.parse(readFileSync(name + ".json", "utf8")).file, "/s/now-persisted.jsonl");
+  send("session_shutdown");
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test("a failed first sidecar rolls back the private dump and allows retry", t => {
+  const { dir, send, ctx } = fixture(t, { mode: "rpc" });
+  send("session_shutdown");
+  const dest = join(dir, "proc-" + process.pid + ".json");
+  mkdirSync(dest);
+  ctx.sessionManager.getSessionFile = () => undefined;
+  ctx.sessionManager.getBranch = () => [{ type: "message", message: { role: "user", content: "Question" } }];
+  send("session_start");
+  assert.equal(existsSync(dest + "l"), false);
+  assert.ok(statSync(dest).isDirectory());
+  rmSync(dest, { recursive: true });
+  send("turn_end");
+  assert.equal(JSON.parse(readFileSync(dest, "utf8")).file, dest + "l");
+  assert.match(readFileSync(dest + "l", "utf8"), /Question/);
+  send("session_shutdown");
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test("snapshot-only intermediate lanes keep their own parentage without a runner id", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    background(root, "workflow", "workflow").status([{ workflowKey: "lane", agent: "worker", label: "Middle", status: "running" }],
+      { workflow: { resource: { invocation: "named", name: "Outer" } } });
+    bus.on(requestEvent, request => requests.push(request));
+  } });
+  const wf = { ...runNode("workflow"), kind: "workflow", children: [
+    { ...runNode("lane"), kind: "step", children: [{ ...runNode("leaf"), agent: "scout", ...needs }] },
+  ] };
+  reply(bus, requests.shift(), [wf]);
+  const [a, b, c] = snapshot().subagents;
+  assert.equal(b.parent, a.id);
+  assert.equal(c.parent, b.id);
+  assert.equal(c.status, "blocked");
+});
+
+test("a full fresh inventory repairs missing background completions but never an in-flight start", t => {
+  const requests = [];
+  const { bus, snapshot } = fixture(t, { setup(_, bus) { bus.on(requestEvent, request => requests.push(request)); } });
+  bus.emit("subagent:async-started", { id: "worker", sessionId: session, mode: "single", agent: "worker" });
+  reply(bus, requests.shift(), []);
+  assert.equal(snapshot().subagents.length, 1);
+  bus.emit("subagent:jobs-changed", {});
+  reply(bus, requests.shift(), []);
+  assert.equal(snapshot().subagents.length, 0);
+});
+
+test("a stop receipt without settled true is unknown, never a successful termination", t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const record = { id: "a1", type: "worker", depth: 1, startedAt: 123, status: "running", isBackground: true, outputFile: "/fake/" + session + "/tasks/a1.output" };
+  globalThis[manager] = { getRecord: () => record };
+  t.after(() => { delete globalThis[manager]; });
+  const { bus, rows, dir } = fixture(t, { env: { KANADE_PI_STOP: "1" }, setup(_, bus) { stopSupport(bus, () => [record]); } });
+  const path = join(dir, ".stop-" + rows()[0].slot.channel, "request"), { nonce } = JSON.parse(readFileSync(path, "utf8"));
+  bus.on("subagents:rpc:stop", ({ requestId }) => bus.emit("subagents:rpc:stop:reply:" + requestId, { success: true, data: { settled: 1 } }));
+  writeFileSync(path, JSON.stringify({ nonce, session, startedAt: 123, address: "pi:t1:a1", at: Date.now(), requestId: "a".repeat(32) }));
+  t.mock.timers.tick(500);
+  assert.equal(JSON.parse(readFileSync(path, "utf8")).result, "unknown");
+  assert.equal(rows().length, 1);
+});
+
+test("RPC child without a persistent session id never claims a host context", t => {
+  const { dir, dest, send, ctx } = fixture(t, { mode: "rpc" });
+  send("session_shutdown");
+  delete ctx.sessionManager.getSessionId;
+  send("session_start");
+  assert.equal(existsSync(dest), false);
+  assert.equal(JSON.parse(readFileSync(join(dir, "proc-" + process.pid + ".json"), "utf8")).file, sessionFile);
+  send("session_shutdown");
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test("a later summary must not erase a blocked lane in the same foreground update", t => {
+  const { tool, snapshot } = fixture(t);
+  const child = { childId: "lane", agent: "worker", state: "running" };
+  const emit = activityState => tool("update", { partialResult: { details: { mode: "workflow",
+    workflowChildren: { children: [{ ...child, activityState }] },
+    steps: [{ workflowKey: "lane", agent: "worker", status: "running" }],
+  } } }, "call", "subagent_workflow");
+  emit("needs_attention");
+  assert.equal(snapshot().subagents[0].status, "blocked");
+  emit("active");
+  assert.equal(snapshot().subagents[0].status, "working");
+});
+
+test("repeated workflow lanes for a single runner never produce two rows", t => {
+  const { home, bus, snapshot } = fixture(t);
+  const parent = background(home, "workflow", "workflow"), child = background(home, "worker");
+  parent.status(["first", "second"].map(workflowKey => ({ workflowKey, agent: "worker", status: "running", runId: "worker" })));
+  bus.emit("subagent:async-started", parent.start);
+  assert.equal(snapshot().subagents.length, 1);
+  bus.emit("subagent:async-started", child.start);
+  assert.equal(snapshot().subagents.length, 1);
+});
+
+test("usage bursts do not continuously replay the manager list, a delayed file still arrives", t => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const record = { id: "worker", type: "review", status: "running", startedAt: 12 };
+  let lists = 0;
+  const { bus, snapshot } = fixture(t, { setup(_, bus) {
+    bus.on(listEvent, req => { lists++; managerReply(bus, req, [record]); });
+  } });
+  for (let i = 0; i < 10; i++) bus.emit("subagents:usage", { id: record.id });
+  assert.equal(lists, 2);
+  record.sessionFile = "/s/file.jsonl";
+  t.mock.timers.tick(5000);
+  assert.equal(snapshot().subagents[0].file, record.sessionFile);
+});
+
+test("agent_end reconciles both providers after a missed launch without clearing background work", t => {
+  const starts = [], lists = [];
+  const { bus, send, snapshot } = fixture(t, { setup(home, bus) {
+    const root = join(home, "async-subagent-runs");
+    mkdirSync(root);
+    background(root, "active").status([{ agent: "worker", status: "running" }]);
+    bus.on(requestEvent, request => starts.push(request));
+    bus.on(listEvent, request => lists.push(request));
+  } });
+  reply(bus, starts.shift(), []);
+  managerReply(bus, lists.shift(), []);
+  send("agent_end");
+  reply(bus, starts.shift(), [runNode("active")]);
+  managerReply(bus, lists.shift(), [{ id: "another", type: "helper", status: "running" }]);
+  assert.deepEqual(snapshot().subagents.map(r => r.name), ["worker", "helper"]);
+});
+
+test("a PI_JAR_CHILD cannot overwrite or clean up another owner’s replacement", t => {
+  const { send, dir, ctx } = fixture(t, { mode: "json", env: { PI_JAR_CHILD: "1" } });
+  const name = join(dir, "proc-" + process.pid);
+  ctx.sessionManager.getSessionFile = () => undefined;
+  ctx.sessionManager.getBranch = () => [{ type: "message", message: { role: "user", content: "Question" } }];
+  send("turn_end");
+  assert.equal(existsSync(name + ".jsonl"), true);
+  writeFileSync(name + ".jsonl", "replacement");
+  writeFileSync(name + ".json", "new owner");
+  send("agent_end");
+  send("session_shutdown");
+  assert.equal(readFileSync(name + ".jsonl", "utf8"), "replacement");
+  assert.equal(readFileSync(name + ".json", "utf8"), "new owner");
 });

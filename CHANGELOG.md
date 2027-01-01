@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- fix(pi): reconcile nested workflows and background agent lifecycles
 - feat(layout): add optional Glass mode to Mocha and Dark
 - docs(readme): add Kanade screenshots and Herdr gallery preview
 
