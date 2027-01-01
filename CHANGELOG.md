@@ -2,16 +2,20 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Features
 
-- feat(spaces): launch terminals and agents from the space menu
-- feat(spaces): show idle agent counts beside aligned branch names
-- feat(quota): hide individual providers from the sidebar or layout settings
-- feat(toast): adapt notifications to agent, terminal and tool icons
+- feat(spaces): launch terminals and agents from the space menu ([1ebed5a8ed6e](https://github.com/Anthodev/herdr-kanade/commit/1ebed5a8ed6e1364a092e83daeaf085c97a3bcccc1d968bfe994bf3bb6abc4b1))
+- feat(spaces): show idle agent counts beside aligned branch names ([1c6c5105187d](https://github.com/Anthodev/herdr-kanade/commit/1c6c5105187dc80cc62112e22fdc26faf66dcad1a4fb1dea5ed354508955c771))
+- feat(quota): hide individual providers from the sidebar or layout settings ([0a83a0828508](https://github.com/Anthodev/herdr-kanade/commit/0a83a0828508e43cd1a482a9e02fffc85f4132614516e45abcebc97c59549cd1))
+- feat(toast): adapt notifications to agent, terminal and tool icons ([7e2e71cc0ede](https://github.com/Anthodev/herdr-kanade/commit/7e2e71cc0edec7736c278794757bdc2175fb4446ff5489a1126c750fc87c05d5))
 
 ### Fixes
 
-- fix(tabs): close tabs in one click and confirm before closing a space
+- fix(tabs): close tabs in one click and confirm before closing a space ([1d1e7331ed5c](https://github.com/Anthodev/herdr-kanade/commit/1d1e7331ed5c60a6f39c8b992ffe6a04607ab5c9d251be6b999cf319c461cc53))
+
+Full changelog: [v0.1.0...v0.2.0](https://github.com/Anthodev/herdr-kanade/compare/v0.1.0...v0.2.0)
 
 ## [0.1.0] - 2026-12-31
 
