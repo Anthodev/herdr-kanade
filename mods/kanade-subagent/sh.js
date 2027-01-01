@@ -1,6 +1,7 @@
 // What is asked of a machine, in one go: who runs there, what Pi's extension wrote, the folders of Claude Code's and OMP's
-// sub-agents. Everything comes back as lines whose first letter says what they are. Only reads, but for STOP.
+// sub-agents. Everything comes back as lines whose first letter says what they are. Only reads.
 import { exec } from "herdr";
+import { privateDump } from "./words.js";
 
 /** `pid (name) S ppid … utime stime … start …`: the name may hold spaces and brackets. */
 const STAT = String.raw`s/^\([0-9]*\) (\(.*\)) \([A-Za-z]\) \([0-9]*\)\( -*[0-9]*\)\{9\} \([0-9]*\) \([0-9]*\)\( -*[0-9]*\)\{6\} \([0-9]*\) .*/`;
@@ -23,8 +24,9 @@ if [ -r /proc/self/stat ]; then
   cat /proc/[0-9]*/stat 2>/dev/null | sed -n '${STAT}P \\1 \\4 \\3 \\6 \\7 \\9 \\2/p'
 else ps -A -ww -o pid=,ppid=,state=,lstart=,time=,comm= | sed 's/^ */Q /'; fi
 for t; do
-  [ -f "$HOME/${DIR}/$t.json" ] && { printf 'T %s ' "$t"; head -c ${HUGE + 1} "$HOME/${DIR}/$t.json" | tr -d '\\r\\n'; echo; }
+  [ -f "$HOME/${DIR}/$t.json" ] && [ ! -L "$HOME/${DIR}/$t.json" ] && { printf 'T %s ' "$t"; head -c ${HUGE + 1} "$HOME/${DIR}/$t.json" | tr -d '\\r\\n'; echo; }
 done
+echo "A $(date +%s)"
 if [ "$claude" = 1 ]; then for j in "$c"/sessions/*.json; do
   p=\${j##*/}; p=\${p%.json}
   case $p in ''|*[!0-9]*) continue;; esac
@@ -54,27 +56,59 @@ true`;
 
 // Of a child that runs Pi: how pi-jar named it, its folder, what the extension says of it; then the conversations of pi-jar.
 //   E pid NAME=value   W pid folder   J pid json   F mtime path<tab>first line
-const ABOUT = `${TOOLS}for p; do
-  { tr '\\0' '\\n' <"/proc/$p/environ" | grep -a -E '^PI_JAR_(SUBAGENT_NAME|WORKTREE_ROOT)=.' | sed "s/^/E $p /"; } 2>/dev/null
-  echo "W $p $(readlink "/proc/$p/cwd" 2>/dev/null)"
-  [ -f "$HOME/${DIR}/proc-$p.json" ] && { printf 'J %s ' "$p"; head -c 65536 "$HOME/${DIR}/proc-$p.json" | tr -d '\\r\\n'; echo; }
+//   I pid pi   D pid session-dir (empty if ambiguous, in-memory or an explicit session)   V pid birth   A time of probe
+// Keep argv on the machine. Only send the entry point verdict and a pi-jar folder.
+const BIRTH = `birth() {
+  if [ -r /proc/self/stat ]; then sed -n '${STAT}\\9/p' "/proc/$1/stat" 2>/dev/null
+  else ps -p "$1" -o lstart= | sed 's/^ *//;s/  */ /g'; fi
+}
+`;
+const ABOUT = `${TOOLS}${BIRTH}fallback=no
+for p; do
+  if [ -r /proc/self/stat ]; then
+    { tr '\\0' '\\n' <"/proc/$p/environ" | grep -a -E '^PI_JAR_(SUBAGENT_NAME|WORKTREE_ROOT)=.' | sed "s/^/E $p /"; } 2>/dev/null
+    cwd=$(readlink "/proc/$p/cwd" 2>/dev/null)
+    argv() { head -c 65536 "/proc/$p/cmdline" 2>/dev/null; }
+    sep='\\0'
+  else
+    cwd=$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+    argv() { ps -ww -p "$p" -o args= 2>/dev/null | tr ' ' '\\n'; }
+    sep='\\n'
+  fi
+  printf 'W %s %s\\n' "$p" "$cwd"
+  info=$(argv | awk -v RS="$sep" -v p="$p" '
+    NR <= 2 && /(^|\\/)(pi|pi-coding-agent\\/dist\\/cli\\.js)$/ { pi=1 }
+    $0 == "--" || $0 == "--prompt" || $0 == "-p" { stop=1 }
+    $0 == "--no-session" || /^--session(-id)?(=|$)/ { explicit=1 }
+    $0 == "--session-dir" || /^--session-dir=/ { n++; if (!stop && $0 == "--session-dir") pos=NR+1 }
+    NR == pos && /^\\/([^[:cntrl:]]*\\/)?pi-jar-(scout|fork)-[a-zA-Z0-9_-]+\\/?$/ && !/(^|\\/)\\.\\.\\// { dir=$0 }
+    END { if (pi) print "I", p, "pi"; if (explicit || n) print "D", p, (pi && !explicit && n == 1 ? dir : "") }')
+  printf '%s\\n' "$info"
+  dir=$(printf '%s\\n' "$info" | sed -n "s|^D $p /|/|p")
+  case "$info" in *"D $p "*) ;; *) fallback=yes;; esac
+  if [ -n "$dir" ] && [ ! -L "\${dir%/}" ]; then
+    for x in "\${dir%/}"/*.jsonl; do
+      [ -f "$x" ] && [ ! -L "$x" ] && printf 'F %s\\t{}\\n' "$(stat "$f" "$w" "$x")"
+    done
+  fi
+  j="$HOME/${DIR}/proc-$p.json"
+  [ -f "$j" ] && [ ! -L "$j" ] && { printf 'J %s ' "$p"; head -c 65536 "$j" | tr -d '\\r\\n'; echo; }
+  printf 'V %s %s\\n' "$p" "$(birth "$p")"
 done
+echo "A $(date +%s)"
+[ "$fallback" = yes ] || exit 0
 for b in "\${TMPDIR:-/tmp}" /tmp; do for x in "\${b%/}"/pi-jar-scout-*/*.jsonl "\${b%/}"/pi-jar-fork-*/*.jsonl; do
-  [ -f "$x" ] && { printf 'F %s\\t' "$(stat "$f" "$w" "$x")"; head -c 8192 "$x" | head -n 1; }
+  [ -f "$x" ] && [ ! -L "$x" ] && [ ! -L "\${x%/*}" ] || continue
+  printf 'F %s\\t%s\\n' "$(stat "$f" "$w" "$x")" "$(head -c 8192 "$x" | head -n 1)"
 done; done
 true`;
 
-// $1 pid, $2 its parent, $3 when it started, $4 its name: all as they were read. Another process with that number is left alone.
-const STOP = `LC_ALL=C; export LC_ALL
-if [ -r /proc/self/stat ]; then now=$(sed -n '${STAT}\\4 \\9 \\2/p' "/proc/$1/stat" 2>/dev/null)
-else now=$(ps -ww -p "$1" -o ppid=,lstart=,comm= | sed 's/^ *//;s/  */ /g'); fi
-[ -n "$now" ] || exit 3
-[ "$now" = "$2 $3 $4" ] || exit 4
-kill -TERM "$1"`;
-
 // $1 file, $2 from which byte, $3 its inode then, $4 how much at most. Says: size, inode, whether it starts again, from where, bytes of
 // the line being written; then the whole lines.
-const TAIL = `${TOOLS}[ -e "$1" ] || exit 44
+const TAIL = `${TOOLS}${BIRTH}[ -e "$1" ] || exit 44
+if [ -n "$5" ]; then
+  [ "$1" = "$HOME/${DIR}/proc-$5.jsonl" ] && [ ! -L "$1" ] && [ "$6" = "$(birth "$5")" ] || exit 45
+fi
 [ -f "$1" ] && [ -r "$1" ] || exit 45
 set -- "$1" "$2" "$3" "$4" $(stat -L "$f" "$z" "$1")
 a=$2 new=0 rest=0
@@ -97,15 +131,14 @@ export async function look(on, { claude, omp, pi }) {
 }
 /** @param {string | null} on @param {number[]} pids */
 export const about = async (on, pids) => (await sh(ABOUT, pids, on)).stdout;
-/** Whether it was asked to end: "" or why not. @param {string | null} on @param {{ pid: number, ppid: number, born: string, comm: string }} who */
-export async function endProcess(on, { pid, ppid, born, comm }) {
-  const { code } = await sh(STOP, [pid, ppid, born, comm], on, 5000);
-  return code === 0 ? "" : code === 3 ? "It has already ended." : code === 4 ? "Another process has its number now." : "This computer refused.";
-}
+
 /** @typedef {{ missing: true } | { missing: false, size: number, inode: string, again: boolean, from: number, next: number, text: string }} Piece */
-/** What was added to a file. Rejects when it can’t be read. @param {string | null} on @param {string} path @param {{ from: number, inode: string, most: number }} o @returns {Promise<Piece>} */
-export async function readTail(on, path, { from, inode, most }) {
-  const { code, stdout } = await sh(TAIL, [path, from, inode || "-", most], on);
+/** What was added to a file. Rejects when it can’t be read. @param {string | null} on @param {string} path @param {{ from: number, inode: string, most: number, birth?: string }} o @returns {Promise<Piece>} */
+export async function readTail(on, path, { from, inode, most, birth }) {
+  if (!/^\/[^/\\]/.test(path)) throw new Error("Not a local POSIX path.");
+  const pid = privateDump(path) ? /proc-(\d+)\.jsonl$/.exec(path)?.[1] : "";
+  if (pid && !birth) throw new Error("Missing process identity.");
+  const { code, stdout } = await sh(TAIL, [path, from, inode || "-", most, pid ?? "", birth ?? ""], on);
   if (code === 44) return { missing: true };
   const end = stdout.indexOf("\n"), said = /^(\d+) (\d+) ([01]) (\d+) (\d+)$/.exec(stdout.slice(0, end));
   if (code !== 0 || !said) throw new Error("It can’t be read.");

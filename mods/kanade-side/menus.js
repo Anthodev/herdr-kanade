@@ -2,6 +2,7 @@
 import { run, shared } from "herdr";
 import { stateOf } from "./bar.js";
 import { shortcut } from "./keys.js";
+import { canStopKid, launch } from "./kids.js";
 import { isOn } from "./mods.js";
 import { names } from "./names.js";
 import { option, setOption } from "./options.js";
@@ -23,7 +24,18 @@ export const canLook = helper => !helper.kid || helper.kid.can.includes("read");
 export function actsOf(view, helper, tab) {
   const { address, kid } = helper, key = `h-${helper.id}`;
   /** @type {Act[]} */ const acts = address ? [{ id: "keep", icon: "panel-top", name: "Keep as a tab", act: cx => view.keep(address, key, tab, cx) }] : [];
-  if (!kid || kid.can.includes("stop")) acts.push({ id: "stop", icon: "circle-stop", name: "Stop", sure: "Press again to stop it", act: cx => view.stop(helper, cx) });
+  // Delete and the pointer share a stable List target. Its previous action belongs
+  // to the previous drawing, not necessarily to the launch now under that key.
+  const target = kid ? launch(kid) : address;
+  if (view.list?.arms.is(`${key}/stop`)) {
+    const item = view.list.item(key), old = item && "acts" in item && item.acts?.find(a => a.id === "stop");
+    if (!old || !("target" in old) || old.target !== target) view.list.arms.drop();
+  }
+  if (!kid || kid.can.includes("stop")) {
+    /** @type {Act & { target: string | null }} */
+    const stop = { id: "stop", icon: "circle-stop", name: "Stop", sure: "Press again to stop it", target, act: cx => { if (!kid || canStopKid(kid)) view.stop(helper, cx); } };
+    acts.push(stop);
+  }
   return acts;
 }
 
@@ -38,7 +50,7 @@ export function helperMenu(view, id) {
     const now = view.helperAt(id);
     if (!now) return [];
     const { helper, tab } = now;
-    return [canLook(helper) && { key: "look", icon: "eye", name: helper.kid ? "Read it" : "Look at it", act: m.go(cx => view.look(helper, cx)) }, ...inWords(view, m, id, actsOf(view, helper, tab))];
+    return [canLook(helper) && { key: "look", icon: "eye", name: helper.kid ? "Read it" : "Look at it", act: m.go(cx => view.look(helper, cx)) }, ...inWords(view, m, helper.kid ? `${id}/${launch(helper.kid)}` : id, actsOf(view, helper, tab))];
   } };
 }
 

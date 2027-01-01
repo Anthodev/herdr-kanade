@@ -46,6 +46,45 @@ beforeEach(() => {
 });
 const open = async () => { const cx = makeCx(), view = new Conversation(cx); view.nav.width = 600; view.nav.height = 440; await view.look(cx); return { cx, view, draw: () => { const el = view.render(cx), { list } = view; if (list.mark || list.going) { list.scroller.y = list.going?.top ?? list.scroller.y; list.going = null; } return texts(el).join("\n"); } }; };
 
+for (const via of ["delete", "menu"]) test("Stop via " + via + " confirms one launch, not its reusable id", async () => {
+  const publish = (channel, startedAt) => {
+    host.shared["kanade.kids"].kids = [{ ...ROW, can: ["read", "stop"], source: { ...ROW.source, channel: channel.repeat(32), session: "s1", startedAt } }];
+  };
+  publish("a", 100);
+  const { cx, view, draw } = await open(); draw();
+  const stale = view.acts().find(act => act.id === "stop");
+  const menu = view.menu(), press = () => via === "delete" ? view.headRow().keys.delete(cx) : menu.rows({ go: f => f }).find(r => r.key === "stop").act(cx);
+  press();
+  publish("b", 200); draw();
+  stale.act(cx);
+  assert.equal(host.shared["kanade.kids.ask"], undefined);
+  press();
+  assert.equal(host.shared["kanade.kids.ask"], undefined);
+  draw(); press();
+  assert.equal(host.shared["kanade.kids.ask"].id, ROW.id);
+});
+
+test("a reused PID cannot feed the previous conversation window after it ends", async () => {
+  const name = "/h/.cache/herdr-kanade/context/pi/proc-44.jsonl";
+  host.shared["kanade.kids"].kids = [{ ...ROW, source: { file: name, birth: "123" } }];
+  const { cx, view, draw } = await open(); draw();
+  const before = asked.length;
+  host.shared["kanade.kids"].kids = []; draw();
+  await view.look(cx);
+  assert.equal(asked.length, before); assert.equal(view.talk.entries.length, 30);
+});
+
+test("changing a transcript invalidates an in-flight reply before the next poll", async () => {
+  const { cx, view, draw } = await open(); draw();
+  let resolve;
+  host.exec = () => new Promise(ok => { resolve = ok; });
+  const pending = view.look(cx);
+  host.shared["kanade.kids"].kids = [{ ...ROW, source: { file: "/s/new.jsonl" } }]; draw();
+  resolve({ code: 0, stdout: "2 8 1 0 0\n" + jsonl(pi("assistant", block("old answer"))) });
+  await pending;
+  assert.equal(view.talk.entries.length, 0);
+});
+
 test("at the end it stays at the end; elsewhere nothing moves", async () => {
   const { cx, view, draw } = await open(); draw(); draw(); const { list } = view, last = view.end; assert.ok(last > 0); assert.equal(list.offset, last);
   sent += jsonl(pi("assistant", block("one more"))); await view.look(cx); draw(); assert.ok(view.end > last); assert.equal(list.offset, view.end); assert.deepEqual(asked.length, 2);

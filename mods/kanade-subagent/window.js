@@ -5,7 +5,7 @@ import { TextView } from "gpui-base";
 import { checking, closeOverlay, panes, props, run, shared, spaces, terminals, window } from "herdr";
 import { stateOf } from "./bar.js";
 import { Floats, plateOf } from "./float.js";
-import { openHelper, readKids, stopKid } from "./kids.js";
+import { canStopKid, launch, openHelper, readKids, stopKid } from "./kids.js";
 import { List, isBlock } from "./list.js";
 import { afterLayout } from "./motion.js";
 import { hidden, names } from "./names.js";
@@ -15,7 +15,7 @@ import { readTail } from "./sh.js";
 import { codeFont, sizes } from "./sizes.js";
 import { MOST, SPARE, Talk, clock, inert, parts } from "./talk.js";
 import { palette } from "./theme.js";
-import { machineOf } from "./words.js";
+import { machineOf, pathOf, privateDump } from "./words.js";
 
 /** @typedef {import("gpui-kit").Context} Context @typedef {import("gpui-kit").AsyncContext} AsyncContext @typedef {import("./list.js").Item} Item @typedef {import("./talk.js").Entry} Entry @typedef {import("./row.js").Act} Act */
 
@@ -59,27 +59,36 @@ export class Conversation {
     const kid = readKids().find(k => k.id === this.id);
     // A sub-agent of a terminal that closed is only kept in the list until the next look.
     this.live = Boolean(kid && terminals().some(t => t.address === kid.root && t.state === "live"));
-    if (kid) this.kid = kid;
+    if (!this.live || !kid?.can.includes("stop") || !this.kid || launch(kid) !== launch(this.kid)) this.head.arms.drop();
+    if (kid) {
+      const old = this.kid?.source;
+      this.kid = kid;
+      const path = this.file();
+      if (path !== this.path || old?.instance !== kid.source.instance || old?.birth !== kid.source.birth) {
+        this.path = path; this.talk = new Talk(); this.from = 0; this.inode = ""; this.size = 0;
+        this.read = false; this.trouble = ""; this.after = 0;
+        this.tall.clear(); this.list.still(); this.open.clear(); this.follow = true;
+      }
+    }
     return kid;
   }
   /** Where it is written. */
-  file() { const { source } = this.kid ?? {}; return String(source?.file ?? source?.output ?? ""); }
+  file() { const { source } = this.kid ?? {}; return pathOf(source?.file, ".jsonl") ?? pathOf(source?.output, ".output") ?? ""; }
 
   /** What was added to the file, if anything. @param {AsyncContext} cx */
   async look(cx) {
     const path = this.file(), on = this.kid ? machineOf(this.kid.root) : null;
-    if (this.busy || this.shut || !path || this.after > 3) return;
+    if (this.busy || this.shut || !path || this.after > 3 || (!this.live && privateDump(path))) return;
     this.busy = true;
-    // The file it was first said to write in may give way to its real one.
-    if (path !== this.path) { this.path = path; this.talk = new Talk(); this.from = 0; this.inode = ""; this.tall.clear(); this.list.still(); this.open.clear(); this.follow = true; }
+    const talk = this.talk, birth = String(this.kid?.source.birth ?? "");
     let changed = !this.read;
     const was = this.trouble;
     try {
-      let piece = await readTail(on, path, { from: this.from, inode: this.inode, most: TAIL });
+      let piece = await readTail(on, path, { from: this.from, inode: this.inode, most: TAIL, birth });
       // One record longer than all that was read.
-      if (!piece.missing && piece.again && piece.from > 0 && !/^\{.*\}$/m.test(piece.text)) piece = await readTail(on, path, { from: 0, inode: "", most: LONG });
-      if (this.shut || path !== this.path) return;
-      if (piece.missing) this.trouble = "missing";
+      if (piece.missing === false && piece.again && piece.from > 0 && !/^\{.*\}$/m.test(piece.text)) piece = await readTail(on, path, { from: 0, inode: "", most: LONG, birth });
+      if (this.shut || talk !== this.talk || (!this.live && privateDump(path))) return;
+      if (piece.missing === true) this.trouble = "missing";
       else {
         this.trouble = "";
         if (piece.again && this.read && this.inode) { this.talk = new Talk(); this.tall.clear(); this.list.still(); this.open.clear(); this.follow = true; changed = true; }
@@ -87,7 +96,7 @@ export class Conversation {
         this.from = piece.next; this.inode = piece.inode;
         if (piece.text && this.talk.add(piece.text)) changed = true;
       }
-    } catch { this.trouble = "unread"; } finally { this.busy = false; }
+    } catch { if (talk !== this.talk) return; this.trouble = "unread"; } finally { this.busy = false; }
     this.read = true;
     if (!this.live) this.after++;
     if ((changed || this.trouble !== was) && !this.shut) cx.notify();
@@ -108,7 +117,7 @@ export class Conversation {
     const { kid } = this;
     if (!kid) return [];
     /** @type {Act[]} */ const acts = this.live ? [{ id: "go", icon: "corner-down-left", name: "Show the agent it works for", act: cx => this.go(cx) }] : [];
-    if (this.live && kid.can.includes("stop")) acts.push({ id: "stop", icon: "circle-stop", name: "Stop", sure: "Press again to stop it", act: () => { const now = readKids().find(k => k.id === this.id); if (now?.can.includes("stop")) stopKid(now); } });
+    if (this.live && kid.can.includes("stop")) acts.push({ id: "stop", icon: "circle-stop", name: "Stop", sure: "Press again to stop it", act: () => { if (this.live && canStopKid(kid)) stopKid(kid); } });
     return acts;
   }
   /** @returns {import("./float.js").MenuSpec} */

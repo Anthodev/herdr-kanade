@@ -18,27 +18,60 @@ const MOST = 400;
 const ID = /^[A-Za-z0-9_-]{1,128}$/, TOKEN = /^[a-f0-9]{32}$/;
 const safe = (/** @type {number} */ n) => Number.isSafeInteger(n) && n > 0;
 
-/** @typedef {{ session: string | null, found: Found[], groupPids?: Set<number> }} PiReport */
-/** What Pi's file says. Null when it can't be read: that isn't "none". @param {string} raw @param {{ address: string, terminal: string, pid: number, born: number | null, program: string }} o `pid`, `born`: the process that runs there now @returns {PiReport | null} */
-export function readPi(raw, { address, terminal, pid, born, program }) {
+/** A missing state in the first version meant running. Unknown states are links, not work. @param {any} s @returns {Found["status"] | null} */
+function state(s) {
+  if (["blocked", "needs_attention", "error"].includes(s.status)) return "blocked";
+  if (["queued", "pending", "idle"].includes(s.status)) return "idle";
+  if (s.status == null || ["working", "running"].includes(s.status)) return s.activityState === "needs_attention" || s.activity?.state === "needs_attention" ? "blocked" : "working";
+  return null;
+}
+
+/** @typedef {{ session: string | null, found: Found[], groupPids?: Set<number>, stamp?: number }} PiReport */
+/** May this report select this process? Times are from the machine being inspected.
+ * @param {any} said @param {string} terminal @param {number} pid @param {number | null} born @param {number} [now] */
+export function matchesPi(said, terminal, pid, born, now) {
+  const stamp = said?.updatedAt ?? said?.at;
+  if (said?.v !== 1 || said.terminal !== terminal || said.pid !== pid) return false;
+  if (born === null && stamp == null) return true;
+  return safe(stamp) && (born === null || stamp >= born - 999) && (!now || stamp <= now + 999);
+}
+/** What Pi's file says. Null when it can't be read: that isn't "none". @param {string} raw @param {{ address: string, terminal: string, pid: number, born: number | null, program: string, now?: number }} o `pid`, `born`: the process that runs there now @returns {PiReport | null} */
+export function readPi(raw, { address, terminal, pid, born, program, now }) {
   /** @type {any} */ let said;
   if (raw.length > HUGE) return null;
   try { said = JSON.parse(raw); } catch { return null; }
   // Left by another Pi, one that died or one of another terminal.
-  if (said?.v !== 1 || said.terminal !== terminal || said.pid !== pid || (born !== null && Number.isFinite(said.at) && said.at < born - 2000)) return { session: null, found: [] };
-  const session = text(said.session), list = (Array.isArray(said.subagents) ? said.subagents : []).slice(0, MOST).filter((/** @type {any} */ s) => text(s?.id) && s.id.length <= 1024 && s.status !== "done");
-  const at = (/** @type {string} */ id) => `pi:${address}:${id}`, ids = new Set(list.map((/** @type {any} */ s) => s.id));
+  if (!matchesPi(said, terminal, pid, born, now)) return { session: null, found: [] };
+  const session = text(said.session), list = (Array.isArray(said.subagents) ? said.subagents : []).slice(0, MOST).filter((/** @type {any} */ s) => text(s?.id) && s.id.length <= 1024 && !/\p{Cc}/u.test(s.id));
+  const at = (/** @type {string} */ id) => `pi:${address}:${id}`;
+  const live = new Set(), parents = new Map(), duplicates = new Set();
+  for (const s of list) {
+    if (parents.has(s.id)) duplicates.add(s.id);
+    parents.set(s.id, s.parent);
+    if (state(s)) live.add(s.id);
+  }
+  // Resolve only through omitted links, before deduplicating the surviving aliases.
+  const parentOf = (/** @type {string} */ id) => {
+    const seen = new Set([id]);
+    for (let up = parents.get(id); up && !seen.has(up); up = parents.get(up)) {
+      if (live.has(up)) return at(up);
+      seen.add(up);
+    }
+    return address;
+  };
   // Technical groups are left out of subagents by the extension; their runners are listed
   // here instead. Validated, and kept apart so such a process is never told as an agent.
   const groupPids = new Set((Array.isArray(said.groupPids) ? said.groupPids : []).slice(0, MOST).filter((/** @type {number} */ n) => safe(n) && n !== pid));
-  const told = once(list.map((/** @type {any} */ s) => {
-    const role = oneLine(s.type) || null, output = pathOf(s.output), startedAt = s.stop?.startedAt;
-    const slot = session && ID.test(session) && ID.test(s.id) && !s.parent && typeof s.stop?.channel === "string" && TOKEN.test(s.stop.channel) && safe(startedAt) && output?.endsWith(`/${session}/tasks/${s.id}.output`);
-    return /** @type {Found} */ ({ id: at(s.id), root: address, parent: ids.has(s.parent) && s.parent !== s.id ? at(s.parent) : address, name: oneLine(s.title) || oneLine(s.label) || oneLine(s.name) || role, role, program,
-      status: s.status === "idle" || s.status === "blocked" ? s.status : "working", since: safe(startedAt) ? startedAt : null, file: pathOf(s.file), output,
+  const told = once(list.flatMap(/** @returns {Found | Found[]} */ (/** @type {any} */ s) => {
+    const status = state(s);
+    if (!status) return [];
+    const role = oneLine(s.type) || null, output = pathOf(s.output, ".output"), startedAt = s.stop?.startedAt;
+    const slot = session && ID.test(session) && ID.test(s.id) && !s.parent && !duplicates.has(s.id) && typeof s.stop?.channel === "string" && TOKEN.test(s.stop.channel) && safe(startedAt) && output?.endsWith(`/${session}/tasks/${s.id}.output`);
+    return /** @type {Found} */ ({ id: at(s.id), root: address, parent: parentOf(s.id), name: oneLine(s.title) || oneLine(s.label) || oneLine(s.name) || role, role, program,
+      status, since: safe(startedAt) ? startedAt : null, file: pathOf(s.file, ".jsonl"), output,
       ...(safe(s.runnerPid) && s.runnerPid !== pid && { runner: s.runnerPid }), ...(slot && { slot: { channel: s.stop.channel, startedAt, session, sid: s.id } }) });
   }));
-  return { session, groupPids, found: told };
+  return { session, groupPids, found: told, stamp: said.updatedAt ?? said.at };
 }
 
 /* ---------- to stop one ---------- */
@@ -64,7 +97,7 @@ export async function stopInPi({ source }, sleep, now = Date.now) {
   /** @type {any} */ let said = null;
   try { said = JSON.parse(raw ?? "null"); } catch { /* being written */ }
   const same = (Array.isArray(said?.subagents) ? said.subagents : []).filter((/** @type {any} */ s) => s?.id === sid), one = same[0];
-  if (said?.v !== 1 || said.terminal !== terminal || said.session !== session || same.length !== 1 || one.parent || one.output !== output || one.stop?.channel !== channel || one.stop?.startedAt !== startedAt) return no;
+  if (said?.v !== 1 || said.terminal !== terminal || said.session !== session || same.length !== 1 || !state(one) || one.parent || one.output !== output || one.stop?.channel !== channel || one.stop?.startedAt !== startedAt) return no;
   const path = `${base}/.stop-${channel}/request`, slot = await slotAt(path), requestId = (await exec("sh", ["-c", RANDOM], { timeout: 2000 })).stdout.trim();
   if (!slot || !TOKEN.test(requestId)) return no;
   const order = JSON.stringify({ nonce: slot.nonce, requestId, session, address: `pi:${terminal}:${sid}`, startedAt, at: now() });

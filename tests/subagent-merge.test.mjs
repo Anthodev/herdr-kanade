@@ -1,12 +1,12 @@
 // kanade-subagent: one sub-agent, one row, whoever tells it. The shapes are those of the tests of kumi 3.5.3 (MIT).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import "./lib-stubs.mjs";
+import { host } from "./lib-stubs.mjs";
 import { herdr } from "./subagent-herdr.mjs";
 herdr();
 const { once, settle, inTree, kidOf } = await import("../mods/kanade-subagent/merge.js"), { readPi } = await import("../mods/kanade-subagent/pi.js");
 const { fileKids } = await import("../mods/kanade-subagent/files.js"), { procKids, readProcs, learn } = await import("../mods/kanade-subagent/procs.js");
-const { readKids, liveKids } = await import("../mods/kanade-subagent/kids.js");
+const { readKids, liveKids, stopKid, kidAsked } = await import("../mods/kanade-subagent/kids.js");
 
 const file = (terminal, pid, subagents, more) => JSON.stringify({ v: 1, terminal, pid, at: 5_000_000, session: "s1", subagents, ...more });
 const pi = (subagents, o = {}) => readPi(typeof subagents === "string" ? subagents : file("t1", 42, subagents), { address: "t1", terminal: "t1", pid: 42, born: 1_000_000, program: "pi", ...o });
@@ -49,7 +49,7 @@ test("the file of another Pi, terminal or time, cut or huge, says nothing", () =
   assert.equal(pi([...ok, null, 3, { id: 4 }, { id: "", name: "x" }, { id: "b", status: "done" }]).found.length, 1);
 });
 test("what a file says is a line of text, a path of a conversation, a number", () => {
-  const [row] = pi([{ id: "a", name: "\u001b[31mred\u001b[0m\nnext‮", type: "x".repeat(500), parent: "gone", file: "/etc/passwd", output: "/s/../x.output", runnerPid: "9", status: "odd" }]).found;
+  const [row] = pi([{ id: "a", name: "\u001b[31mred\u001b[0m\nnext‮", type: "x".repeat(500), parent: "gone", file: "/etc/passwd", output: "/s/../x.output", runnerPid: "9", status: "running" }]).found;
   assert.equal(row.name, "red next"); assert.equal(row.role.length, 160); assert.equal(row.parent, "t1"); assert.equal(row.file, null); assert.equal(row.output, null); assert.equal(row.runner, undefined); assert.equal(row.status, "working");
   assert.deepEqual(kidOf(row, new Map(), 9).can, []);
 });
@@ -60,8 +60,134 @@ test("only a detached one of this computer, with its mailbox, can be stopped in 
   assert.deepEqual(can(kid, { address: "vps/t1" }), ["read"]);
 });
 
+test("a Stop request is for one launch, never just its reusable id", () => {
+  const stop = { channel: "d".repeat(32), startedAt: 1234 }, row = { id: "agent-1", output: "/tmp/x/s1/tasks/agent-1.output", stop };
+  const kid = published(pi([row]).found)[0];
+  host.shared = { "kanade.kids": { v: 1, kids: [kid] } };
+  stopKid(kid);
+  assert.equal(kidAsked()?.id, kid.id);
+  host.shared["kanade.kids"].kids = [{ ...kid, source: { ...kid.source, startedAt: 2345 } }];
+  assert.equal(kidAsked(), null);
+  assert.deepEqual(published(pi([row, row]).found)[0].can, ["read"]);
+});
+
 const P = (pid, ppid, comm, ticks = 5, born = 100, state = "S") => `P ${pid} ${ppid} ${state} ${ticks} 0 ${born} ${comm}`;
 const agent = { address: "t1", pid: 42, program: "pi" };
+
+test("only live Pi rows, in the right state, through finished ancestors in any order", () => {
+  const links = Array.from({ length: 18 }, (_, i) => ({ id: "n"+i, parent: i ? "n"+(i-1) : "a", status: "done" }));
+  const rows = [{ id: "b", parent: "n17", status: "needs_attention" }, ...links.reverse(), { id: "a", status: "pending" },
+    { id: "c", status: "error" }, { id: "d", status: "queued" }, { id: "e", status: "running" },
+    { id: "gone", status: "cancelled" }, { id: "bad\nid" }, { id: "other", status: "odd" }];
+  assert.deepEqual(published(pi(rows).found).map(k => [k.id, k.parent, k.status]), [
+    ["pi:t1:a", "t1", "idle"], ["pi:t1:b", "pi:t1:a", "blocked"], ["pi:t1:c", "t1", "blocked"],
+    ["pi:t1:d", "t1", "idle"], ["pi:t1:e", "t1", "working"],
+  ]);
+  assert.equal(pi([{ id: "x", parent: "z" }, { id: "z", parent: "z", status: "done" }]).found[0].parent, "t1");
+});
+
+test("Pi accepts absolute POSIX, drive and UNC paths, not devices, traversal or swapped extensions", () => {
+  const parse = file => pi([{ id: "a", file, output: file }]).found[0];
+  for (const f of ["/work/x.jsonl", "C:\\work files\\x.jsonl", "D:/dir/x.jsonl", "\\\\server\\share\\x.jsonl", "//server/share/x.jsonl"]) {
+    assert.equal(parse(f).file, f); assert.equal(parse(f).output, null);
+  }
+  assert.equal(parse("/a.output").file, null);
+  for (const f of ["C:x.jsonl", "c:\\..\\x.jsonl", "/a\\..\\x.jsonl", "\\\\server\\x.jsonl", "\\\\?\\C:\\x.jsonl", "//./pipe/x.jsonl", "C:\\x:stream.jsonl", "/a\nb.jsonl"]) assert.equal(parse(f).file, null, f);
+});
+
+test("two unrelated workers claiming the same file are not aliases", () => {
+  const rows = [lane(1), lane(2, { file: lane(1).file, status: "blocked" })];
+  const kids = published(pi([wf, ...rows]).found);
+  assert.deepEqual(kids.slice(1).map(k => [k.name, k.status, k.source.file]), [["Worker 1", "working", null], ["Worker 2", "blocked", null]]);
+});
+
+test("a shared transcript does not identify a Tintinweb agent and its child", () => {
+  const root = { id: "agent1", file: "/s/shared.jsonl", output: "/s/s1/tasks/agent1.output" };
+  const child = { id: "agent2", parent: root.id, file: root.file, output: "/s/s1/tasks/agent2.output", activityState: "needs_attention" };
+  const other = published(pi([root, { id: "batch" }, { ...child, parent: "batch" }]).found);
+  assert.deepEqual(other.map(k => [k.id, k.parent, k.source.file, k.source.output]), [
+    ["pi:t1:agent1", "t1", null, root.output],
+    ["pi:t1:batch", "t1", null, null],
+    ["pi:t1:agent2", "pi:t1:batch", null, child.output],
+  ]);
+  for (const rows of [[root, child], [child, root], [{ ...root, output: undefined }, { ...child, output: undefined }]]) {
+    const kids = published(pi(rows).found);
+    assert.deepEqual(kids.map(k => [k.id, k.parent, k.status, k.source.file, k.source.output]), [
+      ["pi:t1:agent1", "t1", "working", null, rows[0].output ? root.output : null],
+      ["pi:t1:agent2", "pi:t1:agent1", "blocked", null, rows[0].output ? child.output : null],
+    ]);
+  }
+});
+
+test("differing publisher identity invalidates persisted durations, not stable row ids", () => {
+  const [row] = pi([{ id: "a" }]).found;
+  const first = kidOf({ ...row, instance: "a" }, new Map(), 10);
+  const next = kidOf({ ...row, instance: "b" }, new Map([[first.id, first]]), 20);
+  assert.equal(first.id, next.id); assert.equal(next.since, 20);
+});
+
+test("a native transcript supplements just its own runner and never confers Stop", () => {
+  const [native] = procKids(agent, readProcs([P(42, 1, "pi"), P(44, 42, "pi")]), new Map(), 1);
+  native.file = "/s/only.jsonl";
+  assert.deepEqual(published([native])[0].can, ["read"]);
+  const one = { id: "a", runnerPid: 44, status: "blocked" };
+  const [kid] = published([...pi([one]).found, native]);
+  assert.deepEqual([kid.status, kid.source.file, kid.can], ["blocked", native.file, ["read"]]);
+  assert.deepEqual(published([...pi([one, { ...one, id: "b" }]).found, native]).map(k => k.source.file), [null, null]);
+  assert.deepEqual(published([...pi([{ id: "a", file: native.file }]).found, native]).map(k => k.id), ["pi:t1:a"]);
+});
+
+test("PID sidecars must match this lifetime, terminal and any private dump filename", () => {
+  const proc = readProcs(["B 1000 100", P(42, 1, "pi"), P(44, 42, "pi")]), path = "/home/a/.cache/herdr-kanade/context/pi/proc-44.jsonl";
+  const get = more => {
+    const memo = new Map(), rows = () => procKids(agent, proc, memo, 1);
+    rows();
+    const data = { v: 1, pid: 44, terminal: "t1", updatedAt: 1_003_000, file: path, ...more };
+    learn("J 44 " + JSON.stringify(data) + "\nA 1003", [proc.all.get(44)], memo, () => "t1");
+    return rows()[0].file;
+  };
+  assert.equal(get({}), path);
+  for (const more of [{ updatedAt: 1_005_000 }, { updatedAt: 999_000 }, { pid: 9 }, { terminal: "t2" }, { file: path.replace("44", "45") }, { file: "/tmp/proc-44.jsonl" }]) assert.equal(get(more), null);
+  assert.equal(get({ updatedAt: undefined, at: 1_007_000 }), null);
+});
+
+test("scoped pi-jar discovery does not guess another worker's file, even when only one is found", () => {
+  const procs = readProcs(["B 1000 100", P(42, 1, "pi"), P(44, 42, "pi")]), memo = new Map(), rows = () => procKids(agent, procs, memo, 1);
+  rows();
+  const scan = lines => { learn(lines.join("\n"), [procs.all.get(44)], memo, () => "t1"); return rows()[0].file; };
+  const path = "/tmp/pi-jar-fork-123/a.jsonl", f = "F 1001 " + path + "\t" + JSON.stringify({ cwd: "/w" });
+  assert.equal(scan(["W 44 /w", "D 44 /tmp/pi-jar-fork-else", f]), null);
+  assert.equal(scan(["W 44 /w", "D 44 ", f]), null);
+  assert.equal(scan(["D 44 /tmp/pi-jar-fork-123", f]), path);
+});
+
+test("machine-wide claims are checked after consolidating Pi and its own runner", () => {
+  const file = "/s/shared.jsonl", output = "/s/s1/tasks/x.output", stop = { channel: "a".repeat(32), startedAt: 100 };
+  const a = pi([{ id: "x", runnerPid: 44, file, output, stop }]).found[0];
+  const b = pi([{ id: "x", file, output, stop }], { address: "t2" }).found[0];
+  const [runner] = procKids(agent, readProcs([P(42, 1, "pi"), P(44, 42, "pi")]), new Map(), 1);
+  runner.file = file;
+  assert.deepEqual(published([a, runner]).map(k => k.can), [["read", "stop"]]);
+  assert.deepEqual(published([a, b, runner]).map(k => [k.source.file, k.source.output, k.can]), [[null, null, []], [null, null, []]]);
+  assert.deepEqual(published([b, runner]).map(k => k.source.file), [null, null]);
+  const foreign = { ...runner, root: "t2", parent: "t2", pid: 45, id: "proc:t2:45:100" };
+  assert.deepEqual(published([a, runner, foreign]).map(k => k.source.file), [null, null]);
+  assert.deepEqual(published([{ ...a, file: null }, runner, b]).map(k => k.source.file), [null, null]);
+});
+
+test("a confirmed orphan keeps its root only during both process lifetimes", () => {
+  const memo = new Map(), first = P(42, 1, "pi"), child = P(44, 43, "pi");
+  const scan = (...lines) => procKids(agent, readProcs(lines), memo, 1).map(r => [r.pid, r.parent]);
+  assert.deepEqual(scan(first, P(43, 42, "pi"), child), [[43, "t1"], [44, "proc:t1:43:100"]]);
+  assert.deepEqual(scan(first, P(44, 1, "pi")), [[44, "t1"]]);
+  assert.deepEqual(scan(first, P(44, 1, "pi", 5, 800)), []);
+  assert.deepEqual(scan(P(42, 1, "pi", 5, 800), P(44, 1, "pi")), []);
+});
+
+test("process depth does not truncate nested workers", () => {
+  const procs = readProcs(Array.from({ length: 24 }, (_, i) => P(42+i, 41+i, "pi")));
+  assert.equal(procKids(agent, procs, new Map(), 1).length, 23);
+});
 test("the children that run the agent's own program, through others, once each", () => {
   const procs = readProcs(["B 1000 100", P(42, 1, "pi"), P(43, 42, "node"), P(44, 42, "pi"), P(45, 44, "pi"), P(46, 43, "pi"), P(47, 42, "pi", 5, 100, "Z"), P(48, 42, "a (b) c"), "P nonsense"]);
   assert.deepEqual(procKids(agent, procs, new Map(), 1).map(r => [r.pid, r.parent]), [[46, "t1"], [44, "t1"], [45, "proc:t1:44:100"]]);

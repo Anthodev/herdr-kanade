@@ -1,7 +1,7 @@
 // kanade-subagent on a machine: the real sh, ps, find and grep, false processes named `pi`, false files in a home of its own. No agent runs.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,7 +9,7 @@ import { after, beforeEach, test } from "node:test";
 import { host } from "./lib-stubs.mjs";
 import { herdr, shell } from "./subagent-herdr.mjs";
 herdr();
-const { find, nothing } = await import("../mods/kanade-subagent/find.js"), { endProcess, readTail, look } = await import("../mods/kanade-subagent/sh.js"), { readProcs } = await import("../mods/kanade-subagent/procs.js"), { stopInPi } = await import("../mods/kanade-subagent/pi.js"), { kidOf } = await import("../mods/kanade-subagent/merge.js");
+const { find, nothing } = await import("../mods/kanade-subagent/find.js"), { readTail, look } = await import("../mods/kanade-subagent/sh.js"), { readProcs } = await import("../mods/kanade-subagent/procs.js"), { stopInPi } = await import("../mods/kanade-subagent/pi.js"), { kidOf } = await import("../mods/kanade-subagent/merge.js");
 
 const TMP = realpathSync(mkdtempSync(join(tmpdir(), "kanade-subagent-"))), HOME = join(TMP, "home"), PI = join(HOME, ".cache/herdr-kanade/context/pi"), linux = process.platform === "linux", kids = [];
 const wait = ms => new Promise(ok => setTimeout(ok, ms)), put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path; };
@@ -47,18 +47,158 @@ test("Claude Code's tasks, from the session its process says; sixty of them in o
   const told = await find(null, [{ ...agent("t2", "claude", pid), names: ["pi"] }], [], nothing());
   assert.equal(told.length, 60); assert.equal(host.calls.length, 1); assert.deepEqual(told.map(r => r.name).sort()[0], 'Task "10"'); assert.ok(told.every(r => r.file.startsWith(dir) && r.role === "Explore" && r.root === "t2"));
 });
+test("a Pi report selects its interpreter below a shell, but not another terminal's PID", async t => {
+  const saved = host.exec;
+  t.after(() => { host.exec = saved; });
+  let parent = 42;
+  const raw = JSON.stringify({ v: 1, pid: 43, terminal: "t1", at: 1_003_000, subagents: [{ id: "x" }] });
+  host.exec = async () => ({ code: 0, stdout: "A 1010\nB 1000 100\nP 42 1 S 0 0 100 bash\nP 43 " + parent + " S 0 0 150 node\nT t1 " + raw });
+  const read = () => find(null, [agent("t1", "pi", 42)], [row("t1", 42)], nothing());
+  assert.deepEqual((await read()).map(r => r.id), ["pi:t1:x"]);
+  parent = 1;
+  assert.deepEqual(await read(), []);
+});
+
+// Same machine clock for LOOK, ABOUT and Pi. Only the discoveries go through the real reader.
+function machine(t) {
+  const snapshot = { comm: "pi", stamp: 1_003_000, born: 200, file: "/s/first.jsonl" };
+  const known = nothing();
+  t.mock.method(host, "exec", async (_cmd, args) => {
+    const { comm, stamp, born, file } = snapshot;
+    const raw = JSON.stringify({ v: 1, pid: 42, terminal: "t1", at: stamp, subagents: [{ id: "x", runnerPid: 43, status: "blocked" }] });
+    const sidecar = JSON.stringify({ v: 1, pid: 43, terminal: "t1", updatedAt: 1_009_000, file });
+    return { code: 0, stdout: args[3] === "0"
+      ? `A 1010\nB 1000 100\nP 42 1 S 0 0 100 ${comm}\nP 43 42 S 0 0 ${born} pi\nT t1 ${raw}`
+      : `V 43 ${born}\nJ 43 ${sidecar}\nA 1010` };
+  });
+  return { snapshot, read: () => find(null, [agent("t1", "pi", 42)], [row("t1", 42)], known) };
+}
+
+test("a foreground node's own Pi report wins over its pi child", async t => {
+  const { snapshot, read } = machine(t);
+  snapshot.comm = "node";
+  assert.deepEqual((await read()).map(r => [r.id, r.status]), [["pi:t1:x", "blocked"]]);
+  snapshot.stamp = 900_000;
+  assert.deepEqual(await read(), [], "an obsolete report cannot select node");
+});
+
+test("a Pi report cannot borrow a reused runner's transcript, even on a cold start", async t => {
+  const { snapshot, read } = machine(t);
+  assert.deepEqual((await read()).map(r => [r.id, r.file]), [["pi:t1:x", snapshot.file]]);
+  snapshot.file = "/s/other.jsonl";
+  // Even an ambiguous timestamp cannot overwrite an observed birth.
+  for (const born of [250, 250, 350, 700]) {
+    snapshot.born = born;
+    const rows = await read();
+    assert.equal(rows.find(r => r.id === "pi:t1:x")?.file, null);
+    assert.equal(rows.find(r => r.pid === 43)?.file, snapshot.file);
+  }
+  const cold = await find(null, [agent("t1", "pi", 42)], [row("t1", 42)], nothing());
+  assert.equal(cold.find(r => r.id === "pi:t1:x")?.file, null);
+  snapshot.stamp = 1_008_000;
+  assert.deepEqual((await read()).map(r => [r.id, r.file]), [["pi:t1:x", snapshot.file]]);
+});
+
+test("a Pi request for attention follows its native terminal without publishing a second row", async t => {
+  const { default: Subagent } = await import("../mods/kanade-subagent/main.js");
+  const mod = new Subagent(), m = { known: nothing(), found: [] };
+  mod.all.set("", m); mod.turn = () => {};
+  host.shared = {};
+  host.agents = [{ address: "t1", app: "pi", program: { key: "pi" } }];
+  host.panes = [{ terminal: "t1" }];
+  host.terminals = [{ address: "t1", state: "live", foreground: { pid: 42 } },
+    { address: "t2", parent: "t1", state: "live", status: "working", foreground: { pid: 43 } }];
+  let attention = true;
+  t.mock.method(host, "exec", async (_cmd, args) => {
+    const raw = JSON.stringify({ v: 1, pid: 42, terminal: "t1", at: 1_003_000,
+      subagents: [{ id: "x", runnerPid: 43, activityState: attention ? "needs_attention" : "working" }] });
+    return { code: 0, stdout: args[3] === "0" ? `A 1010\nB 1000 100\nP 42 1 S 0 0 100 pi\nP 43 42 S 0 0 200 pi\nT t1 ${raw}` : "" };
+  });
+  const scan = async () => {
+    let pending = Promise.resolve();
+    mod.ask("", m, { spawn(f) { pending = f(); } });
+    await pending;
+    assert.equal(m.fails, 0);
+    return host.shared["kanade.kids"];
+  };
+  const first = await scan();
+  assert.equal(first?.blocked?.[0]?.address, "t2");
+  assert.deepEqual(first.kids, []);
+  assert.equal(await scan(), first, "no write on unchanged attention");
+  attention = false;
+  assert.equal((await scan()).blocked?.length ?? 0, 0);
+});
+
+test("a persistent sidecar is rechecked when Pi switches sessions in place", async t => {
+  const { snapshot, read } = machine(t);
+  assert.equal((await read())[0].file, snapshot.file);
+  snapshot.file = "/s/next.jsonl";
+  let found;
+  for (let n = 0; n < 13; n++) found = await read();
+  assert.equal(found[0].file, snapshot.file);
+});
+
+for (const flags of [["--no-session"], ["--session", "/fake/actual.jsonl"], ["--session-id", "actual"], ["--session=/fake/actual.jsonl"], ["--session-id=actual"]]) {
+  test(`real ${flags[0]} argv forbids a nearby Pi-jar guess but accepts a sidecar`, { skip: !linux }, async () => {
+    const { about } = await import("../mods/kanade-subagent/sh.js");
+    const { learn, procKids } = await import("../mods/kanade-subagent/procs.js");
+    const cli = put(join(TMP, "rpc/pi-coding-agent/dist/cli.js"), "setInterval(() => {}, 5000);");
+    const child = spawn(process.execPath, [cli, "--mode", "rpc", ...flags], { detached: true, stdio: "ignore", cwd: TMP });
+    kids.push(child);
+    const { pid } = child, snapshot = await procs(), p = snapshot.all.get(pid), memo = new Map();
+    snapshot.now = 0;
+    const rows = () => procKids(agent("t1", "pi", process.pid), snapshot, memo, 1, new Set([process.pid])).find(r => r.pid === pid);
+    rows();
+    const raw = await about(null, [pid]);
+    assert.match(raw, new RegExp("I " + pid + " pi"));
+    // A sibling in the same probe might cause the general folder scan.
+    learn(raw + `\nF ${Math.floor(p.at / 1000)} /tmp/pi-jar-scout-fake/x.jsonl\t${JSON.stringify({ cwd: TMP })}`, [p], memo, () => "t1");
+    assert.equal(rows().file, null);
+    const file = join(PI, "proc-" + pid + ".jsonl");
+    put(join(PI, "proc-" + pid + ".json"), JSON.stringify({ v: 1, pid, terminal: "t1", updatedAt: Date.now(), file }));
+    learn(await about(null, [pid]), [p], memo, () => "t1");
+    assert.equal(rows().file, file);
+  });
+}
+
+test("a partial report never inherits the previous holder of a PID", async t => {
+  const saved = host.exec, known = nothing();
+  t.after(() => { host.exec = saved; });
+  let born = 100, raw = JSON.stringify({ v: 1, pid: 42, terminal: "t1", at: 1_003_000, subagents: [{ id: "x" }] });
+  host.exec = async () => ({ code: 0, stdout: "A 1010\nB 1000 100\nP 42 1 S 0 0 " + born + " pi\nT t1 " + raw });
+  const read = () => find(null, [agent("t1", "pi", 42)], [row("t1", 42)], known);
+  assert.equal((await read()).length, 1);
+  raw = "{"; born = 700;
+  assert.deepEqual(await read(), []);
+});
+
+test("a fake Pi node child is identified by its entry point, not inherited environment", { skip: !linux }, async () => {
+  const cli = put(join(TMP, "pi-coding-agent/dist/cli.js"), `const { spawn } = require("node:child_process");
+if (!process.argv[2]) {
+  spawn(process.execPath, [__filename, "--session-dir", process.env.JAR, "--prompt", "private argument"]);
+  spawn(process.execPath, ["-e", "setInterval(() => {}, 5000)"]);
+}
+setInterval(() => {}, 5000);`);
+  const jar = join(TMP, "other folder/pi-jar-fork-123"), path = put(join(jar, "own.jsonl"), "{}\n");
+  const child = spawn(process.execPath, [cli], { detached: true, stdio: "ignore", env: { JAR: jar, PI_JAR_CHILD: "1", PI_JAR_SUBAGENT_NAME: "Scout" } });
+  kids.push(child); await wait(1800);
+  const known = nothing(), { pid } = child, read = () => find(null, [agent("t1", "pi", pid)], [row("t1", pid)], known);
+  for (const result of [await read(), await read()]) {
+    assert.deepEqual(result.map(r => [r.name, r.file]), [["Scout", path]]);
+    assert.ok(!JSON.stringify(result).includes("private argument"));
+  }
+});
+
 test("a machine that doesn't answer rejects, and is asked there", async () => {
   host.away = true; await assert.rejects(find("vps", [agent("vps/t1", "pi", 4)], [], nothing())); assert.equal(host.calls[0][2], "vps");
 });
 
-test("ends a process that is what it was; leaves it when its number, start, parent or name isn't", { skip: !linux }, async () => {
-  const pid = start("e"); await wait(250);
-  const all = (await procs()).all, { ppid, born, comm } = all.get(pid), alive = () => { try { return !/ Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return false; } };
-  assert.equal(comm, "pi");
-  for (const other of [{ born: `${Number(born) + 1}` }, { ppid: ppid + 1 }, { comm: "node" }]) assert.match(await endProcess(null, { pid, ppid, born, comm, ...other }), /Another process/);
-  assert.ok(alive());
-  assert.equal(await endProcess(null, { pid, ppid, born, comm }), ""); await wait(150); assert.ok(!alive());
-  assert.match(await endProcess(null, { pid: 999_999_999, ppid, born, comm }), /already ended/);
+test("a Pi process alone never authorizes a signal, even with its birth and parent known", { skip: !linux }, async () => {
+  const pid = start("e"); await wait(1700);
+  const [worker] = await find(null, [agent("t3", "pi", pid)], [row("t3", pid)], nothing());
+  assert.equal((await procs()).all.get(worker.pid).ppid, pid);
+  assert.equal(kidOf(worker, new Map(), Date.now()).can.includes("stop"), false);
+  assert.equal(host.calls.some(([, args]) => args.some(arg => arg.includes("kill -TERM"))), false);
 });
 test("Pi sub-agents: an explicit title or label first, then name, then role; never a prompt, a description or a generated session name", async () => {
   const { readPi } = await import("../mods/kanade-subagent/pi.js"), names = subs => readPi(JSON.stringify({ v: 1, terminal: "t1", pid: 42, at: Date.now(), session: "s1", subagents: subs }), { address: "t1", terminal: "t1", pid: 42, born: null, program: "pi" }).found.map(r => [r.name, r.role]);
@@ -126,6 +266,19 @@ test("the order to Pi: as it stands at that moment, once, and believed only by i
   assert.equal(why, "");
   assert.match((await go(answer("rejected")))[0], /refused/); assert.match((await go(answer("unconfirmed")))[0], /didn’t say/); assert.match((await go(answer("settled", x => `${x} `)))[0], /didn’t answer/);
   for (const more of [{ stop: undefined }, { stop: { channel, startedAt: 9 } }, { parent: "x" }, { output: "/tmp/x/s1/tasks/other.output" }]) { const [why, left] = await go(null, more); assert.match(why, /doesn’t offer/); assert.equal(left, JSON.stringify({ nonce }), "nothing written"); }
+});
+
+test("a PID dump cannot be opened with a stale birth or without its proof", { skip: !linux }, async () => {
+  const pid = start("dump"); await wait(1700);
+  const snapshot = await procs(), [child] = snapshot.under.get(pid), born = snapshot.all.get(child).born;
+  const path = put(join(PI, "proc-" + child + ".jsonl"), "{}\n");
+  put(join(PI, "proc-" + child + ".json"), JSON.stringify({ v: 1, pid: child, terminal: "t4", updatedAt: Date.now(), file: path }));
+  const [found] = await find(null, [agent("t4", "pi", pid)], [row("t4", pid)], nothing());
+  assert.equal(found.file, path); assert.equal(found.birth, born);
+  const read = birth => readTail(null, path, { from: 0, inode: "", most: 256, birth });
+  assert.equal((await read(born)).text, "{}\n");
+  await assert.rejects(read());
+  await assert.rejects(read(born + "9"));
 });
 
 test("a file is read by its end, then only what is added, whole lines", async () => {

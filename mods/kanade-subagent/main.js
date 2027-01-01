@@ -21,7 +21,6 @@ import { kidOf } from "./merge.js";
 import { names } from "./names.js";
 import { stopInPi } from "./pi.js";
 import { onWindows } from "./repo.js";
-import { endProcess } from "./sh.js";
 import { Conversation } from "./window.js";
 import { machineOf } from "./words.js";
 
@@ -29,8 +28,6 @@ import { machineOf } from "./words.js";
 /** `at`: when it was last asked. `soon`: something changed since. @typedef {{ known: import("./find.js").Known, found: import("./merge.js").Found[], busy: boolean, at: number, soon: boolean, fails: number }} Machine */
 
 const OFTEN = 3000, CALM = 5000, SOON = 1200, SELDOM = 60_000;
-/** ms to end, for a process that was asked to. */
-const GRACE = 4000;
 
 export default class Subagent extends View {
   /** By name, "" for this computer. @type {Map<string, Machine>} */ all = new Map();
@@ -61,7 +58,7 @@ export default class Subagent extends View {
       const m = this.all.get(name) ?? { known: nothing(), found: [], busy: false, at: 0, soon: false, fails: 0 };
       this.all.set(name, m);
       if (m.busy) continue;
-      const due = m.at + (m.fails ? Math.min(SELDOM, CALM * 2 ** m.fails) : m.soon ? SOON : m.found.length ? OFTEN : CALM);
+      const due = m.at + (m.fails ? Math.min(SELDOM, CALM * 2 ** m.fails) : m.soon ? SOON : m.found.length || m.known.blocked.size ? OFTEN : CALM);
       if (now >= due) this.ask(name, m, cx); else next = Math.min(next, due);
     }
     if (next < Infinity) this.timer = cx.timer.after(Math.max(50, next - now), cx => this.turn(cx));
@@ -70,12 +67,12 @@ export default class Subagent extends View {
   ask(name, m, cx) {
     const on = name || null, there = (/** @type {{ address: string }} */ { address }) => (machineOf(address) ?? "") === name, live = terminals().filter(t => t.state === "live" && there(/** @type {any} */ (t))), by = new Map(live.map(t => [t.address, t])), paned = new Set(panes().map(p => p.terminal));
     const own = agents().filter(there).map(a => ({ address: a.address, tool: toolOf(a), program: a.program?.key ?? "agent", names: [a.app, a.program?.key, a.program?.name], pid: by.get(a.address)?.foreground?.pid ?? null }));
-    const rows = live.filter(t => t.parent || paned.has(t.address)).map(t => ({ address: t.address, pid: t.foreground?.pid ?? null }));
+    const rows = live.filter(t => t.parent || paned.has(t.address)).map(t => ({ address: t.address, pid: t.foreground?.pid ?? null, created: t.created_ms ?? null }));
     m.busy = true; m.soon = false;
     cx.spawn(async cx => {
       try { m.found = await find(on, own, rows, m.known); m.fails = 0; }
       // Once may be nothing. Then what isn't known isn't shown.
-      catch { if (++m.fails > 1) m.found = []; }
+      catch { if (++m.fails > 1) { m.found = []; m.known.blocked.clear(); } }
       m.busy = false; m.at = Date.now();
       if (this.all.get(name) === m) this.publish();
       this.turn(cx);
@@ -83,29 +80,20 @@ export default class Subagent extends View {
   }
   publish() {
     const live = new Set(terminals().filter(t => t.state === "live").map(t => t.address)), before = new Map(readKids().map(kid => [kid.id, kid])), now = Date.now();
-    publishKids([...this.all.values()].flatMap(m => m.found).filter(row => live.has(row.root)).map(row => kidOf(row, before, now)));
+    const machines = [...this.all.values()], blocked = machines.flatMap(m => [...m.known.blocked.values()]).filter(b => live.has(b.root) && live.has(b.address));
+    publishKids(machines.flatMap(m => m.found).filter(row => live.has(row.root)).map(row => kidOf(row, before, now)), blocked);
   }
 
   /** Someone asked to stop one, twice. @param {AsyncContext} cx */
   async answer(cx) {
     const asked = kidAsked();
-    if (!asked || this.doing.has(asked.id)) return;
+    if (!asked) return;
     setShared(ASK, null);
     const kid = readKids().find(k => k.id === asked.id);
-    if (!kid?.can.includes("stop")) return;
+    if (this.doing.has(asked.id) || !kid?.can.includes("stop") || !kid.source.channel || machineOf(kid.root)) return;
     this.doing.add(kid.id);
-    const { pid, ppid, born, comm, channel } = kid.source, on = machineOf(kid.root), known = typeof pid === "number" && typeof ppid === "number" && typeof born === "string" && typeof comm === "string";
     try {
-      let why = "";
-      if (channel) why = await stopInPi(kid, ms => cx.sleep(ms));
-      else if (known) why = await endProcess(on, { pid, ppid, born, comm });
-      if (!why && known && !channel) {
-        await cx.sleep(GRACE);
-        const m = this.all.get(on ?? "");
-        if (m) { m.soon = true; this.turn(cx); }
-        await cx.sleep(GRACE);
-        if (readKids().some(k => k.id === kid.id)) why = "It was asked to, and still runs.";
-      }
+      const why = await stopInPi(kid, ms => cx.sleep(ms));
       if (why) notify({ title: `${names("label", kid.name)} wasn’t stopped`, body: why, level: "warning" });
     } catch { notify({ title: `${names("label", kid.name)} wasn’t stopped`, body: "The order couldn’t be given.", level: "warning" }); }
     this.doing.delete(kid.id);
@@ -119,7 +107,7 @@ export default class Subagent extends View {
     if (this.view) return this.view.render(cx);
     if (checking()) return div();
     // Read here, they draw this again when they change.
-    const sign = JSON.stringify([window()?.visible, machines(), agents().map(a => [a.address, a.app, a.status]), terminals().filter(t => t.state === "live").length]);
+    const sign = JSON.stringify([window()?.visible, machines(), agents().map(a => [a.address, a.app, a.status]), terminals().filter(t => t.state === "live").map(t => [t.address, t.foreground?.pid])]);
     if (sign !== this.sign) { this.sign = sign; cx.timer.after(0, cx => this.hurry(cx)); }
     if (kidAsked()) cx.timer.after(0, cx => { cx.spawn(cx => this.answer(cx)); });
     return div();
