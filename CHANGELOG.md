@@ -2,16 +2,28 @@
 
 ## [Unreleased]
 
-- docs(kanade): document agent reliability and visibility controls
-- fix(preview): allow explicitly selected HTML pages in hidden directories
-- feat(quotas): support per-window visibility preferences
-- feat(sessions): add space, repository and all session scopes
-- fix(notifications): preserve attention alerts and suppress premature completions
-- fix(agents): preserve active descendants and consistent activity history
-- fix(subagents): secure transcript discovery and targeted stop requests
-- fix(pi): reconcile nested workflows and background agent lifecycles
-- feat(layout): add optional Glass mode to Mocha and Dark
-- docs(readme): add Kanade screenshots and Herdr gallery preview
+## [0.4.0] - 2027-01-01
+
+### Features
+
+- feat(layout): add optional Glass mode to Mocha and Dark ([d1f20e0d2fa4](https://github.com/Anthodev/herdr-kanade/commit/d1f20e0d2fa4bc3a66e69fbc8cd49eae79bafa024f5274682abef6b83bc73513))
+- feat(sessions): add space, repository and all session scopes ([b0c8c54dada5](https://github.com/Anthodev/herdr-kanade/commit/b0c8c54dada54291497b3920f89ae5edf024317d5900706008c2f2699dcdf459))
+- feat(quotas): support per-window visibility preferences ([bbca8769106f](https://github.com/Anthodev/herdr-kanade/commit/bbca8769106f64e954d8b7aea02f08f02fcbaf3604f4ced7e30c5aaf8467b74b))
+
+### Fixes
+
+- fix(pi): reconcile nested workflows and background agent lifecycles ([e22db2b9dc5f](https://github.com/Anthodev/herdr-kanade/commit/e22db2b9dc5f6a9676f58ac8b05dc1d4004c1475a7b2c5ff9114e3bb8b4fb63b))
+- fix(subagents): secure transcript discovery and targeted stop requests ([603e574bdbcc](https://github.com/Anthodev/herdr-kanade/commit/603e574bdbcce9623e8e223435d659748f8121b6ea5d150a0e93c5742884bb2d))
+- fix(agents): preserve active descendants and consistent activity history ([72468d4db051](https://github.com/Anthodev/herdr-kanade/commit/72468d4db051611b6ae70ea43cb4c4c5f38e2b491d692fbda44b0d02c60319c7))
+- fix(notifications): preserve attention alerts and suppress premature completions ([f14fbe62b2ac](https://github.com/Anthodev/herdr-kanade/commit/f14fbe62b2acf06b430c64d1e2add8884cbc72f31204790a5ecdb3b29055d974))
+- fix(preview): allow explicitly selected HTML pages in hidden directories ([db7e83fc4c61](https://github.com/Anthodev/herdr-kanade/commit/db7e83fc4c619f8e032f92bb58d304bd7034336f83d78e97e33afcb156256875))
+
+### Documentation
+
+- docs(readme): add Kanade screenshots and Herdr gallery preview ([44e2deeea494](https://github.com/Anthodev/herdr-kanade/commit/44e2deeea49426eb2e06c5f4a8f74c8e915021680378318f47912a3e2953bb16))
+- docs(kanade): document agent reliability and visibility controls ([ad84ba8bb6f5](https://github.com/Anthodev/herdr-kanade/commit/ad84ba8bb6f5a054459b3bc32931ffb90d38207d5865ec21f60b71d726ea6538))
+
+Full changelog: [v0.3.0...v0.4.0](https://github.com/Anthodev/herdr-kanade/compare/v0.3.0...v0.4.0)
 
 ## [0.3.0] - 2027-01-01
 
