@@ -1,15 +1,19 @@
 # Kanade
 
-A native Herdr App layout with one active tab between two columns. Use this recipe to understand the pieces, reproduce the setup in an isolated Herdr home and check that they still work together. For a personal installation, follow [Install](README.md#install) instead.
+Kanade is a minimalist layout for Herdr App. Shells and coding agents share a vertical tab list on the left. The terminal stays in the center while you review changes on the right.
+
+Use this recipe to test Kanade in an isolated Herdr home. For your own setup, follow [Install](README.md#install).
 
 ## What you see
 
+Look for subtle changes in background color instead of borders. Unfold an agent tree and watch the details slide into place. When a sub-agent needs input, its tab should show it even with the tree folded.
+
 | Area | Starting point | Try it |
 | --- | --- | --- |
-| Left | 272 px for spaces, tabs and sub-agents; quotas and machine readings at the foot | Fold to the icon rail. The most urgent state stays visible. |
+| Left | 272 px for spaces, tabs and sub-agents; quotas and machine readings at the foot | Hide one quota window, then fold the column to the icon rail. Check that alerts stay visible. |
 | Middle | The current tab, with a header on every pane and 8 px gaps | Split a terminal. Open a header menu to see the folder and repository. |
-| Right | 320 px for Files and Sessions, with an icon strip at the top | Shift-click another icon to show it below. Drag the divider and reset the split from the menu. |
-| Floating | Go to, layout settings, menus, a quick shell per tab, a file preview window and agent conversations | Open Go to, select a setting and return to the shell. Quick-look a file from Files, then edit it in a tab of its own. |
+| Right | 320 px for Files and Sessions, with an icon strip at the top | Shift-click Sessions to show it below Files. Switch from Space to Repository or All, then back. |
+| Floating | Go to, layout settings, menus, a quick shell per tab, a file preview window and agent conversations | Find a past session in Go to. Hide the quick shell while a command runs, then reopen it. |
 
 At 2,000 px wide the columns start at 304 and 368 px. Try both Mocha and Dark, then compact rows. Changing a font must not require changing Herdr's own font settings.
 
@@ -40,7 +44,7 @@ With `./link.sh`, the mods and themes instead point into the checkout. The insta
 ### Interactions to preserve
 
 - **Stable rows.** Hover over a tab while another agent finishes. Its state can change; a different row must not move under the pointer. Test a slow click with Motion off.
-- **Two pages.** Show Files above Sessions and move a page between halves. Switching pages or spaces keeps what is shown. A short window hides the lower half until there is room again.
+- **Two pages.** Show Files above Sessions, drag the divider and reset the split from the menu. Move a page between halves. Switching pages or spaces keeps what is shown. A short window hides the lower half until there is room again.
 - **Looking at and editing a file.** In Files, Space on a file quick-looks it in the floating preview (`kanade-preview`, an overlay window); a file result in Go to previews the same way. Edit opens the integrated editor (`kanade-editor`) as a tab (`tab.new`); both take `{ file, folder, on, line? }`, honour the line, and keep the quiet header — file name, muted path beside it — in both themes and densities. The external open (the person's editor, else the file's application) is still there beside them.
 - **HTML in the browser.** For `.html` and `.htm` files, click the globe in Quick look or the editor, or choose **Open in Browser** from the Files or editor menu (Shift+F10). In Quick look, Tab to the globe and press Enter. The preview stays open. The browser shows the saved file. Save and refresh to see your edits. Kanade serves the page and supported web assets from the repository, or the file’s folder outside a repository. The page explicitly opened may be under a hidden directory (for example `.reports/latest/page.html`) and is served; every other route still refuses hidden components anywhere in its path, so assets sitting under that hidden folder return 404 and the page renders without them, while non-hidden assets elsewhere in the project still load. A dotfile page itself is refused, links are never followed (a symlinked page or asset is 404), and files of 8 MiB or more and sensitive filenames are skipped. It serves JSON only under `assets/` at the root. It needs `python3` locally and, for remote files, on the other machine too. The temporary server listens on `127.0.0.1` and stops after 15 minutes of inactivity. Only open pages you trust: their scripts run in your browser. Keep the preview URL private. In a fixture, check the hidden-folder page loads, its hidden neighbours and a symlinked replacement do not, and the same holds through the fake remote reader.
 - **Repository scope.** Compare Files with the pane menu in a plain folder, Git, colocated jj and jj without a visible `.git`. Repeat with a Git worktree inside a jj workspace. The deepest repository wins; jj wins ties. Background reads must not create operations. Opening Files or the menu may snapshot jj.

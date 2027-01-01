@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- docs(kanade): simplify the guides and add a Herdr agent install prompt
+
 ## [0.4.0] - 2027-01-01
 
 ### Features
