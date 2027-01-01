@@ -5,6 +5,7 @@ import { openCard } from "./machine-card.js";
 import { LEFT, gaugeOf, illOf, linesOf, machineNow } from "./measures.js";
 import { isOn } from "./mods.js";
 import { option } from "./options.js";
+import { hiddenIds, setHiddenQuotas } from "./quota-hidden.js";
 import { ago } from "./time.js";
 
 /** What the foot may use of the column. `rail`: folded. @typedef {{ floats: import("./float.js").Floats, nav: import("./nav.js").Nav, open: Record<string, boolean>, rail?: boolean }} SideView */
@@ -19,6 +20,8 @@ const lower = (/** @type {string} */ text) => text.charAt(0).toLowerCase() + tex
 const flip = (view, key) => (/** @type {Context} */ cx) => { view.open[key] = !view.open[key]; cx.notify(); };
 /** What the chevron does, for a menu. Folded, the column has no room to unfold a row. @param {SideView} view @param {string} key @param {import("./float.js").MenuCtx} m */
 const details = (view, key, m) => !view.rail && { key: "fold", icon: view.open[key] ? "fold-vertical" : "unfold-vertical", name: view.open[key] ? "Hide the details" : "Show the details", act: m.go(flip(view, key)) };
+/** Hide a provider from its row's menu: the latest hidden ids are read when acted on, the others stand, and hiding an already hidden one writes nothing. Display only — no refresh is asked. The menu is forgotten first: m.go has closed it, but Floats still holds it until its fade is out, and the write below removes the row anchoring its popup — a closing draw would then notify that dead view. @param {SideView} view @param {string} id */
+const hideQuota = (view, id) => { const slot = view.floats?.current?.slot; if (slot) view.floats.forget(slot); const ids = hiddenIds(); if (!ids.includes(id)) setHiddenQuotas([...ids, id]); };
 /** Folded, the gauge isn't drawn: a limit crossed shows as a mark. @param {SideView} view @param {boolean | undefined} past @returns {Partial<RowSpec>} */
 const mark = (view, past) => view.rail ? { state: past ? "modified" : null } : {};
 /** Why there is nothing newer. @param {string} key @param {Ill} ill @returns {RowSpec} */
@@ -31,11 +34,13 @@ const hovering = new WeakMap();
 /** @param {SideView} view @returns {Set<string>} */
 const hoveredOf = view => { let set = hovering.get(view); if (!set) hovering.set(view, set = new Set()); return set; };
 
-/** @param {SideView} view @returns {RowSpec[]} */
-function quotaRows(view) {
+/** @param {SideView} view @param {string[]} hidden @returns {RowSpec[]} */
+function quotaRows(view, hidden) {
   const value = /** @type {any} */ (shared("kanade.quota")), now = Date.now();
   if (!isOn("quota") || value?.v !== 1 || !Array.isArray(value.providers)) return [];
   return value.providers.flatMap((/** @type {any} */ p) => {
+    // Hidden is display only: the provider is still collected and published, its row just isn't drawn.
+    if (hidden.includes(p.id)) return [];
     const key = `q-${p.id}`, open = Boolean(view.open[key]), ill = illOf(p.failed), windows = ill?.gone ? [] : /** @type {Window[]} */ (p.windows);
     // Past its end, a window is full again: its figure was that of the one before.
     const over = (/** @type {Window} */ w) => w.resets !== null && w.resets * 1000 <= now, live = windows.filter(w => !over(w));
@@ -78,7 +83,7 @@ function quotaRows(view) {
       act: flip(view, key), unfold: flip(view, key), open,
       menu: () => ({ label: p.name, rows: m => {
         const wait = p.failed?.why === "Asked too often";
-        return [details(view, key, m), { key: "read", icon: "refresh-cw", name: "Read again", detail: wait ? "later" : "", ink: wait ? "low" : "rest", act: wait ? undefined : m.go(() => { run("kanade-quota.refresh"); }) }];
+        return [details(view, key, m), { key: "read", icon: "refresh-cw", name: "Read again", detail: wait ? "later" : "", ink: wait ? "low" : "rest", act: wait ? undefined : m.go(() => { run("kanade-quota.refresh"); }) }, { key: "hide", icon: "eye-off", name: "Hide", act: m.go(() => hideQuota(view, p.id)) }];
       } }),
     };
     if (!open) return [row];
@@ -154,13 +159,22 @@ function machineRows(view) {
 /** What was last given to each column. @type {WeakMap<object, { sign: string, rows: RowSpec[] }>} */
 const last = new WeakMap();
 
-/** Its rows, from top to bottom; none when nothing was measured. Called at each drawing. @param {SideView} view @returns {RowSpec[]} */
-export function footRows(view) {
+
+/** Both pointer holds must release on the same explicit changes. @param {SideView} view */
+export function footState(view) {
+  const hidden = hiddenIds();
+  // Fold hidden rows before recording the pointer hold, so the first click after restoring opens them.
+  for (const id of hidden) delete view.open[`q-${id}`];
+  return { hidden, sign: JSON.stringify([view.rail, view.open, hidden]) };
+}
+
+/** Its rows, from top to bottom; none when nothing was measured. @param {SideView} view @returns {RowSpec[]} */
+export function footRows(view, { hidden, sign } = footState(view)) {
   // The pointer gone from the column, or folded to the rail: no quota row is hovered, before this drawing is built.
   const wasHovered = hovering.get(view);
   if (wasHovered && (view.rail || !view.nav.inside)) wasHovered.clear();
   // A small gap before the machine when the quotas stand above it: two groups, not one list.
-  const all = [...quotaRows(view), ...machineRows(view)], now = all.filter((row, i) => all.findIndex(x => x.key === row.key) === i).map((row, i) => row.key === "machine" && i > 0 ? { ...row, gap: 6 } : row), sign = `${view.rail} ${JSON.stringify(view.open)}`, was = last.get(view);
+  const all = [...quotaRows(view, hidden), ...machineRows(view)], now = all.filter((row, i) => all.findIndex(x => x.key === row.key) === i).map((row, i) => row.key === "machine" && i > 0 ? { ...row, gap: 6 } : row), was = last.get(view);
   // Under the pointer the column keeps its rows (column.js): one whose measure is gone, on another machine say, keeps its place and nothing else.
   const gone = view.nav.inside && was?.sign === sign ? was.rows.filter(row => !now.some(x => x.key === row.key)).map(({ key, lv, icon, name }) => /** @type {RowSpec} */ ({ key, lv, icon, name, ink: "low", detail: "gone" })) : [];
   const rows = [...now, ...gone];

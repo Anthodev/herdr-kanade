@@ -6,6 +6,7 @@
 
 - feat(spaces): launch terminals and agents from the space menu
 - feat(spaces): show idle agent counts beside aligned branch names
+- feat(quota): hide individual providers from the sidebar or layout settings
 
 ### Fixes
 

@@ -4,6 +4,7 @@ import { fontRows } from "./font-section.js";
 import { MODS, isOn } from "./mods.js";
 import { modRow, modRows } from "./mods-section.js";
 import { OPTIONS, SECTIONS, idle, said } from "./options.js";
+import { detectedQuotas, hiddenIds, toggleQuota } from "./quota-hidden.js";
 import { updateRows } from "./update-section.js";
 
 /** @typedef {import("gpui-kit").Context} Context @typedef {import("./list.js").Item} Item @typedef {import("./row.js").RowSpec} RowSpec @typedef {import("./choices.js").Key} Key @typedef {import("./options.js").OptionKey} OptionKey */
@@ -44,6 +45,15 @@ function themeRow(w) {
     act: cx => set(THEMES[over ? Math.max(0, at) : (at + 1) % THEMES.length][0], cx), seg: { value: over ? "" : name, choices: THEMES, set } }, w);
 }
 
+/** @param {Win} w @returns {Item[]} */
+function quotaRows(w) {
+  const ids = hiddenIds();
+  return detectedQuotas().map(({ id, name }) => {
+    const hidden = ids.includes(id), rowId = `o-quota:${id}`;
+    return withBack(`quota:${id}`, { key: rowId, lv: 1, icon: hidden ? "eye-off" : "eye", name, detail: hidden ? "Hidden" : "Visible", check: !hidden, act: cx => w.pick(() => toggleQuota(id), cx, rowId) }, w);
+  });
+}
+
 /** @param {Key} key @param {Win} w @param {string} section @returns {Item[]} */
 function rowsOf(key, w, section) {
   const mod = modIn(key);
@@ -55,6 +65,9 @@ function rowsOf(key, w, section) {
 /** @param {string} section @param {Win} w @returns {Item[]} */
 export function rowsIn(section, w) {
   if (section === "updates") return updateRows(w);
-  const rows = (SECTIONS[section]?.keys ?? []).flatMap(key => rowsOf(key, w, section));
+  const keys = SECTIONS[section]?.keys ?? [], rows = keys.flatMap(key => {
+    const rows = rowsOf(key, w, section);
+    return key === "mod:quota" ? [...rows, ...quotaRows(w)] : rows;
+  });
   return section === "mods" ? modRows(rows, w) : rows;
 }

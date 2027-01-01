@@ -15,6 +15,10 @@ const { choices, choose, changed, keysOf, modeNow, setMode, setTheme, themeNow, 
 const { columnChanged, columnOf, columnReset, modsBack, moved, reordered, rightBack, sameFrom, turned } = await import(`${from}column.js`);
 const { familiesFor } = await import(`${from}font-section.js`), { rowsIn, sectionsNow } = await import(`${from}sections.js`);
 const { OPTIONS, SECTIONS } = await import(`${from}options.js`), { MODS } = await import(`${from}mods.js`);
+const { detectedQuotas, setHiddenQuotas } = await import(`${from}quota-hidden.js`);
+const quotaOf = providers => { host.shared["kanade.quota"] = { v: 1, providers }; };
+const detected = () => quotaOf([{ id: "codex", name: "Codex" }, { id: "claude", name: "Claude Code" }, { id: "future-one", name: "Future <One>" }]);
+const HIDDEN = "kanade.side.hiddenQuotas";
 
 const FILE = "/app/settings.json", found = { v: 1, mods: [{ id: "reviews", name: "Reviews", overlay: false, author: "Ines M." }, { id: "ports", name: "Ports", overlay: false }, { id: "pop", name: "Pop", overlay: true }] };
 const file = () => JSON.parse(host.files[FILE] ?? "{}"), right = (page = {}, low = {}) => ({ v: 1, open: true, page, low });
@@ -152,6 +156,79 @@ test("updates: the line of kanade-update as it is; under the pointer an action t
   w.inside = true; host.shared["kanade.update"] = { v: 1, state: "updated", installed: "1.2.0", canUndo: true }; assert.deepEqual(keys(), ["o-updates", "u-now", "u-check", "u-apply", "u-undo", "u-notes"]);
   const n = host.runs.length; rowsIn("updates", w)[3].act(); assert.equal(host.runs.length, n); w.inside = false; assert.deepEqual(keys(), ["o-updates", "u-now", "u-check", "u-undo"]);
   w.inside = true; host.shared["kanade.update"] = { v: 1, state: "available", latest: "1.3.0", canUndo: true, error: "no" }; assert.deepEqual(keys(), ["o-updates", "u-now", "u-check", "u-undo", "u-apply", "u-notes"]); assert.equal(rowsIn("updates", w).at(-1).desc, "no");
+});
+test("quotas in Spaces: only the detected providers listed under Quotas, shown by default, toggled both ways", () => {
+  detected();
+  const found = detectedQuotas(), at = keysOf("spaces").indexOf("mod:quota");
+  assert.deepEqual(found.map(p => p.id), ["codex", "claude", "future-one"], "in the summary's order, a future provider included without any list here");
+  assert.deepEqual(keysOf("spaces").slice(at, at + 4), ["mod:quota", ...found.map(p => `quota:${p.id}`)]);
+  for (const key of keysOf("spaces")) assert.ok(rowsIn("spaces", win()).some(r => r.key === (key.startsWith("mod:") ? `m-${key.slice(4)}` : `o-${key}`)), key);
+  const row = id => rowsIn("spaces", win()).find(r => r.key === `o-quota:${id}`);
+  assert.deepEqual(found.map(p => [row(p.id).key, row(p.id).lv, row(p.id).icon, row(p.id).name, row(p.id).detail, row(p.id).check]),
+    found.map(p => [`o-quota:${p.id}`, 1, "eye", p.name, "Visible", true]));
+  assert.equal(row("antigravity"), undefined, "not detected, no row");
+  row("codex").act(cx);
+  assert.deepEqual([host.shared[HIDDEN], changed("quota:codex"), row("codex").check, row("codex").detail, row("codex").icon], [["codex"], true, false, "Hidden", "eye-off"]);
+  assert.ok(row("codex"), "hidden, still detected and listed");
+  row("codex").act(cx);
+  assert.deepEqual([host.shared[HIDDEN], changed("quota:codex"), row("codex").detail], [[], false, "Visible"]);
+  for (const { id } of found) row(id).act(cx);
+  assert.deepEqual(host.shared[HIDDEN], found.map(p => p.id), "all detected hidden at once");
+  row("claude").act(cx);
+  assert.deepEqual(host.shared[HIDDEN], found.filter(p => p.id !== "claude").map(p => p.id), "and one back on its own");
+});
+test("quotas in Spaces: none detected, no provider rows — absent, empty or malformed alike", () => {
+  for (const odd of [null, 3, "x", {}, { v: 2, providers: [{ id: "codex", name: "Codex" }] }, { v: 1, providers: [] }, { v: 1, providers: [null, { id: "", name: "No" }, { id: "codex" }] }]) {
+    host.shared = odd === null ? {} : { "kanade.quota": odd };
+    assert.deepEqual(keysOf("spaces").filter(key => key.startsWith("quota:")), [], JSON.stringify(odd));
+    assert.deepEqual(rowsIn("spaces", win()).filter(r => r.key.startsWith("o-quota:")), [], JSON.stringify(odd));
+    assert.ok(rowsIn("spaces", win()).some(r => r.key === "m-quota"), "Quotas itself stands");
+  }
+});
+test("quotas: a provider gone for a while loses its row, not its choice — other changes keep it, its return too", async () => {
+  detected();
+  const row = id => rowsIn("spaces", win()).find(r => r.key === `o-quota:${id}`);
+  row("codex").act(cx); row("claude").act(cx);
+  assert.deepEqual(host.shared[HIDDEN], ["codex", "claude"]);
+  quotaOf([{ id: "claude", name: "Claude Code" }]);
+  assert.equal(row("codex"), undefined, "gone: no row");
+  row("claude").act(cx);
+  assert.deepEqual(host.shared[HIDDEN], ["codex"], "toggling another keeps the absent choice");
+  choose("density", "compact"); await follow();
+  assert.deepEqual(host.shared[HIDDEN], ["codex"], "and another setting changing does too");
+  row("claude").act(cx);
+  reset("spaces", "Spaces"); await follow();
+  assert.deepEqual(host.shared[HIDDEN], ["codex"], "a Spaces reset while it is gone shows the detected ones and keeps its id");
+  detected();
+  assert.deepEqual([row("codex").detail, row("codex").check], ["Hidden", false], "back: hidden again, without being asked");
+  await takeBack(); await follow();
+  assert.deepEqual(host.shared[HIDDEN], ["codex", "claude"], "the undo re-hides claude beside the kept choice");
+});
+test("a hidden provider's row offers its default by pointer, key and menu", () => {
+  detected();
+  const row = () => rowsIn("spaces", win()).find(r => r.key === "o-quota:codex");
+  for (const back of [r => r.acts[0].act(cx) && r.acts[0].id, r => { r.keys.delete(cx); }, r => { r.keys.backspace(cx); }, r => { r.menu.rows({ go: f => f })[0].act(cx); }]) {
+    host.shared[HIDDEN] = ["codex"];
+    const r = row();
+    assert.deepEqual([r.acts[0].icon, r.acts[0].name, Boolean(r.keys.delete && r.keys.backspace), r.menu.rows({ go: f => f })[0].detail], ["rotate-ccw", "Back to default", true, "Del"]);
+    back(r);
+    assert.deepEqual([host.shared[HIDDEN], row().acts], [[], undefined], "shown again, in every way");
+  }
+});
+test("quotas: a Spaces reset shows the detected ones, its undo re-hides only those still shown, beside what changed since", async () => {
+  detected();
+  host.shared[HIDDEN] = ["ghost", "claude"];
+  reset("spaces", "Spaces"); await follow();
+  assert.deepEqual([host.shared[HIDDEN], keysOf("spaces").some(changed)], [["ghost"], false], "shown, and an undetected id kept");
+  rowsIn("spaces", win()).find(r => r.key === "o-quota:codex").act(cx);
+  assert.deepEqual(host.shared[HIDDEN], ["ghost", "codex"]);
+  await takeBack(); await follow();
+  assert.deepEqual(host.shared[HIDDEN], ["ghost", "codex", "claude"], "claude re-hidden, codex's later hiding kept");
+  const writes = host.writes ?? 0;
+  await takeBack(); await follow();
+  assert.equal(host.writes ?? 0, writes, "a second undo does nothing, and writes nothing");
+  toDefault(["quota:future-one"]); setHiddenQuotas(["claude", "codex", "ghost"]);
+  assert.equal(host.writes ?? 0, writes, "nothing to change writes nothing");
 });
 test("a window dropped too low opens where a few rows can be used, whatever the height", async () => {
   const { lowest } = await import(`${from}window.js`); assert.equal(lowest(900), 628); assert.ok(lowest(700) < lowest(900)); assert.equal(lowest(200), 0);

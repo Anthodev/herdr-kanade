@@ -7,10 +7,12 @@
 // Commands  undo: a section goes back to what it was before its reset
 // Writes    settings.json (setOptions()); kanade.mods (setMods()), kanade.right with it (withoutMod(), withHeld());
 //           kanade.fonts (setFont()); kanade.theme { v: 1, name, at: Date.now() }, never the theme itself;
-//           kanade.updates { v: 1, mode }; kanade.settings.last, the section it was left on; kanade.undo.
+//           kanade.updates { v: 1, mode }; kanade.side.hiddenQuotas (quota-hidden.js): providers hidden from the foot;
+//           kanade.settings.last, the section it was left on; kanade.undo.
 //           A choice back to its default is taken out, or null
 // Reads     kanade.settings.section: the section to open, or null for the last one; look, spaces, right, mods, and
-//           updates, which is ours; themes(), fonts(), kanade.found, kanade.update
+//           updates, which is ours; themes(), fonts(), kanade.found, kanade.update, kanade.quota (the providers
+//           detected here, listed under Quotas)
 // Files     window.js: the plate, its tabs, its foot. choices.js: every choice, its default, writing it, taking it back.
 //           sections.js: the rows of the options. mods-section.js, font-section.js, update-section.js: the other rows.
 //           column.js: the order of the mods.

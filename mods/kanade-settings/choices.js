@@ -6,11 +6,12 @@ import { columnChanged, columnReset, modsBack, ownMod, reordered, rightBack, sam
 import { FONTS, OWN, readFonts, setFont } from "./fonts.js";
 import { FOUND, KEY as MODS_KEY, isOn, readMods, setMods } from "./mods.js";
 import { OPTIONS, SECTIONS, option, setOptions } from "./options.js";
+import { detectedQuotas, hiddenIds, setHiddenQuotas } from "./quota-hidden.js";
 import { lowNow, pageNow, rightNow, setRight, withHeld, withoutMod } from "./right.js";
 import { offerUndo } from "./undo.js";
 
 /** @typedef {import("./options.js").OptionKey} OptionKey @typedef {import("./fonts.js").Which} Which */
-/** A setting of lib/options.js, the mods of the right column together, or the updates. @typedef {import("./options.js").SettingKey | "column" | "updates"} Key */
+/** A setting of lib/options.js, the mods of the right column together, the updates, or one detected quota provider (`quota:<id>`, hidden in the foot). @typedef {import("./options.js").SettingKey | "column" | "updates" | `quota:${string}`} Key */
 
 export const THEME = "kanade.theme", MODE = "kanade.updates";
 /** The first one is the default. @type {[name: string, label: string][]} */
@@ -23,6 +24,8 @@ export const LATE = 3000;
 export const isOption = key => Object.hasOwn(OPTIONS, key);
 /** @param {string} key */
 export const modIn = key => key.startsWith("mod:") ? key.slice(4) : "";
+/** @param {string} key @returns {string} the provider id of a `quota:<id>` key, or "" */
+const quotaIn = key => key.startsWith("quota:") ? key.slice(6) : "";
 const words = (/** @type {unknown} */ e) => e instanceof Error ? e.message : String(e);
 
 /* ---------- the options ---------- */
@@ -105,6 +108,11 @@ export function reorder(shown) { setRight(hold()); setMods(reordered(mods(), fou
 export function keysOf(section) {
   if (section === "updates") return ["updates"];
   const keys = SECTIONS[section]?.keys ?? [];
+  // The detected providers stand under Quotas, theirs to show or hide; none detected, none listed.
+  if (section === "spaces") {
+    const quotas = /** @type {Key[]} */ (detectedQuotas().map(({ id }) => `quota:${id}`)), at = keys.indexOf("mod:quota");
+    return at < 0 ? [...keys, ...quotas] : [...keys.slice(0, at + 1), ...quotas, ...keys.slice(at + 1)];
+  }
   // It lists every mod, those of the left column too.
   return section === "mods" ? ["column", .../** @type {Key[]} */ (["mod:quota", "mod:machine"].filter(key => !keys.includes(/** @type {any} */ (key)))), ...keys] : keys;
 }
@@ -114,6 +122,7 @@ export function changed(key) {
   const mod = modIn(key);
   if (isOption(key)) return choices.of(key) !== OPTIONS[key].default;
   if (mod) return isOn(mod) !== ownMod(mod);
+  if (quotaIn(key)) return hiddenIds().includes(quotaIn(key));
   if (key === "theme") { const { name, over } = themeNow(); return name !== THEMES[0][0] || over !== ""; }
   if (key === "updates") return modeNow() !== modeAlone();
   return key === "column" ? columnChanged(mods()) : readFonts(shared(FONTS))[/** @type {Which} */ (key.slice(5))] !== undefined;
@@ -122,19 +131,22 @@ export function changed(key) {
 /** To the defaults, all at once. @param {Key[]} keys @returns {() => void} takes it back, but for what was chosen since */
 export function toDefault(keys) {
   const list = keys.filter(changed), options = list.filter(isOption), was = new Map(options.map(key => [key, choices.of(key)]));
-  const theme = themeNow(), raws = { fonts: readFonts(shared(FONTS)), mods: readMods(), right: rightNow().right, mode: modeNow() };
+  const theme = themeNow(), raws = { fonts: readFonts(shared(FONTS)), mods: readMods(), right: rightNow().right, mode: modeNow() }, hiddenWas = hiddenIds(), quotas = list.map(quotaIn).filter(Boolean);
   if (options.length) choices.set(Object.fromEntries(options.map(key => [key, OPTIONS[key].default])));
+  if (quotas.length) setHiddenQuotas(hiddenWas.filter(id => !quotas.includes(id)));
   for (const key of list) {
     if (key === "theme") setTheme(THEMES[0][0]);
     else if (key === "updates") setMode(modeAlone());
     else if (key === "column") { const next = columnReset(mods(), rightNow(), spaces().map(space => space.id)); setRight(next.right); setMods(next.mods); }
     else if (modIn(key)) turn(modIn(key), true);
-    else if (!isOption(key)) setFont(/** @type {Which} */ (key.slice(5)), OWN);
+    else if (key.startsWith("font:")) setFont(/** @type {Which} */ (key.slice(5)), OWN);
   }
   const left = { mods: readMods(), ...rightNow() };
   return () => {
-    const still = list.filter(key => !changed(key)), back = still.filter(isOption);
+    const still = list.filter(key => !changed(key)), back = still.filter(isOption), backQuotas = still.map(quotaIn).filter(Boolean);
     if (back.length) choices.set(Object.fromEntries(back.map(key => [key, was.get(key)])));
+    // Re-hide only those still shown, beside whatever was hidden since.
+    if (backQuotas.length) { const now = hiddenIds(); setHiddenQuotas([...now, ...backQuotas.filter(id => !now.includes(id))]); }
     for (const key of still) {
       if (key === "theme") setTheme(theme.name);
       else if (key === "updates") setMode(raws.mode);

@@ -81,6 +81,7 @@ beside your code, then `tsc -p jsconfig.json`. Both stay out of your mod's folde
 | `options.js` `option`, `setOption`, `OPTIONS`, `SECTIONS`, `idle`, `layoutOptionsOf` | the choices of the person | `option("tabs") === "every"`; `await setOption("density", "compact")` |
 | `fonts.js` `fontList`, `fontFields`, `setFont` | the two fonts | `setFont("ui", SAME)`; kanade-core: `fontFields(shared(FONTS), fonts())` |
 | `mods.js` `MODS`, `MOD_ICONS`, `modsOn`, `isOn`, `withMod`, `withMove`, `setMods`, `readModIcons`, `modIconOf`, `withModIcon`, `setModIcon`, `setModIcons`, `faceOf` | which mods, in which order, and the icon chosen for each | `setMods(withMod(shared(KEY), "files", false))`; `setModIcon("files", "lamp")`, `setModIcon("files", null)` for its own icon back — `faceOf` shows the chosen one |
+| `quota-hidden.js` `detectedQuotas`, `hiddenIds`, `setHiddenQuotas`, `toggleQuota` | the quota providers detected here, and which of their rows the foot draws | `detectedQuotas()` reads the providers `kanade.quota` (v1) publishes — the settings list only those; `hiddenIds()`; `toggleQuota(id)` from the settings, `setHiddenQuotas(ids)` for a reset and the foot's Hide — writes only on a change, and keeps the ids of providers gone for a while |
 | `right.js` `rightNow`, `roomy`, `pageNow`, `lowNow`, `withPage`, `withLow`, `withSwap`, `withoutMod`, `publish`, `newsOf` | what the right column shows | `setRight(withPage(space, "sessions"))`; `publish("sessions", { text: "2 waiting", state: "late" })` |
 | `page.js` `Page`, `Pages` | the change of page | a mod of the column: `this.page.root(el, nav.width)` inside `attach()`; the strip: `pages.go(id, dir, cx)`, and `pages.give(id)` when the space changes meanwhile |
 | `bus.js` `commands`, `Signal`, `listen` | commands of the mod; between its views | `commands(cx, { refresh: cx => …, "*": (cx, name) => … })`; `const stop = listen(cx, signal, f)`: call it in `close()` |
@@ -135,6 +136,7 @@ The panel is a view of its own: `cx.notify()` there draws only it, `floats.call(
 
 | Key | Written by | What |
 |---|---|---|
+| `kanade.side.hiddenQuotas` | settings, side | Provider IDs hidden from the foot (`string[]`), chosen in Layout settings → Spaces → Quotas or the foot row's Hide menu (`quota-hidden.js`), which lists only the providers `kanade.quota` (v1) currently publishes; collection and `kanade.quota` are unchanged, and a hidden id is kept while its provider is gone. |
 | `kanade.mods` | settings, strip | `{ v, on, order }` (`mods.js`) |
 | `kanade.modIcons` | who offers a mod its icon (the strip) | `{ [id]: a name of SPACE_ICONS }` (`mods.js`); absent, `faceOf()` gives the mod its own icon |
 | `kanade.fonts` | settings | `{ v, ui, mono }` (`fonts.js`) |

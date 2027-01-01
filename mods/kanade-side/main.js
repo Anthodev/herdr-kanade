@@ -4,10 +4,12 @@
 //           Narrower than 120 px it is a rail: icons and marks. kanade-core folds it (kanade-core.fold), nobody else
 //           resizes it. On a Mac the system's buttons stand over side-top: 84 px of rail
 // Commands  focus
-// Writes    kanade.spaceIcons { [space id]: a name of SPACE_ICONS }, one for each space from the first time it is seen
+// Writes    kanade.spaceIcons { [space id]: a name of SPACE_ICONS }, one for each space from the first time it is seen;
+//           kanade.side.hiddenQuotas (foot.js: a provider hidden from its row's menu in the foot)
 // Reads     spaces(), panes(), agents(), terminals(), machines(); kanade.kids (kids.js), kanade.stateHistory (history.js),
 //           kanade.quick (its format is at the top of world.js), kanade.update { state, latest }; kanade.quota, kanade.machine
-//           (the foot); options tabs, helpers, branch, hide_names, measures. The repository of the folders in sight, never
+//           (the foot), kanade.side.hiddenQuotas (which of its rows are hidden, chosen in the settings or that menu); options tabs,
+//           helpers, branch, hide_names, measures. The repository of the folders in sight, never
 //           written (repo.js): beside names when `branch` says so, in tooltips, and below hovered or focused agents
 // Files     model.js (what is there), tree.js (which rows, and why: what holds while the pointer is here), rows.js (how they
 //           look), menus.js, column.js, top.js, agents.js. NOT lot 3's: foot.js and machine-card.js (lot 9)

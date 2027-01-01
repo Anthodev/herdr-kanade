@@ -8,7 +8,7 @@ import { Arms } from "./arm.js";
 import { listen, commands } from "./bus.js";
 import { Fields } from "./fields.js";
 import { Floats, tool } from "./float.js";
-import { footRows } from "./foot.js";
+import { footRows, footState } from "./foot.js";
 import { IconPicker } from "./icon-picker.js";
 import { spaceIcon } from "./icon.js";
 import { liveKids, openHelper, stopKid } from "./kids.js";
@@ -213,9 +213,9 @@ export class Column {
     if (list.length) places.refresh(list).then(changed => { if (changed) this.floats.call(() => {}); });
   }
 
-  /** The foot is another's: while the pointer is here its rows stay too, unless one was unfolded. */
+  /** The foot is another's: while the pointer is here its rows stay too, unless one was unfolded, or a quota was hidden or shown — an explicit choice is never held, folded or not. */
   footItems() {
-    const now = /** @type {Item[]} */ (footRows(this)), sign = `${this.rail} ${JSON.stringify(this.open)}`;
+    const state = footState(this), now = /** @type {Item[]} */ (footRows(this, state)), { sign } = state;
     const items = this.nav.inside && sign === this.lowSign ? this.low.map(was => now.find(item => item.key === was.key) ?? was) : now;
     this.lowSign = sign; this.low = items;
     // Folded, it says the rest in its tooltips; a press unfolds the column.

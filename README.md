@@ -223,6 +223,8 @@ Remove only `"layout:herdr-kanade"` from Herdr's `keys.json`. Keep `kanade/` for
 
 **Quotas** run locally, even in a remote space. Turn them off in **Layout settings → Spaces → Quotas**. While visible, Kanade normally checks every five minutes and backs off after failures. A stale reading dims and disappears after three minutes. The shared summary contains usage windows, reset times, a short plan label and failure status, not credentials.
 
+**Provider visibility.** Right-click a provider in the left sidebar and choose **Hide**. To show it again, open **Layout settings → Spaces → Quotas**. Only detected providers appear there. Kanade remembers your choice if a provider goes offline and returns. Hiding a row does not stop checks or remove readings from the shared summary. Turn off **Quotas** to stop all checks.
+
 | Provider | What the quota helper reads and sends |
 | --- | --- |
 | Claude Code | Asks `claude` for `get_usage`. No prompt or token read by Kanade. |
