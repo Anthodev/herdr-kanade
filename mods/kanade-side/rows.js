@@ -38,11 +38,12 @@ const said = where => where ? sayWhere(where, hide) : "";
 /** @param {(string | null | undefined | false)[]} parts */
 const line = parts => parts.filter(Boolean).join(", ");
 
-/** @param {Row} row @param {Column} view @returns {Item} */
-export function itemOf(row, view) {
+/** @param {Row} row @param {Column} view @param {Record<string, string>} [icons] the icons assigned for this drawing @returns {Item} */
+export function itemOf(row, view, icons) {
   const { key, lv, gap, state, guides } = row, base = { key, lv, gap, state, front: row.front, ...(guides && { guides }) };
   if (row.kind === "hour") return hourOf(row);
-  /** @type {import("./row.js").RowSpec} */ const item = row.kind === "space" ? ofSpace(row, view) : row.kind === "machine" ? ofMachine(row, view) : ofTab(row, view);
+  if (row.gone) icons = undefined; // A held row is no longer part of the current assignment.
+  /** @type {import("./row.js").RowSpec} */ const item = row.kind === "space" ? ofSpace(row, view, icons) : row.kind === "machine" ? ofMachine(row, view) : ofTab(row, view);
   if (!row.gone) return { ...item, ...base };
   // Its place alone is kept, for as long as the pointer is here.
   return { ...base, icon: item.icon, name: item.name, ink: "low", detail: row.kind === "more" ? "" : "gone" };
@@ -60,14 +61,14 @@ function hourOf({ key, lv, gap, tab, gone, guides }) {
   } };
 }
 
-/** @param {Row} row @param {Column} view @returns {import("./row.js").RowSpec} */
-function ofSpace({ key, space, open, folds, idle }, view) {
+/** @param {Row} row @param {Column} view @param {Record<string, string>} [icons] @returns {import("./row.js").RowSpec} */
+function ofSpace({ key, space, open, folds, idle }, view, icons) {
   if (!space) throw new Error(key);
   const { rail } = view, name = spaceName(space), where = whereNow(space.folder, space.machine, space.branch), beside = option("branch") === "beside", running = space.tabs.flatMap(tab => tab.shell ? [`${tab.shell.program.name} running`] : []);
   const detail = beside && where ? textOf(where, hide) : "", count = idle && some(idle.count, "idle agent");
   const badge = !rail && idle ? { icon: "bot", count: idle.count, name: `${IDLE[idle.action]} ${count}`, act: (/** @type {import("gpui-kit").Context} */ cx) => view.idleTabs(space.id, cx) } : undefined;
   return {
-    key, name, icon: view.iconOf(space.id), head: space.active, quietDetail: true, dimDetail: true, softFront: space.active, ink: space.active ? "front" : "rest", detail, say: beside && where ? line([name, said(where)]) : undefined, open,
+    key, name, icon: icons?.[space.id] ?? view.iconOf(space.id), head: space.active, quietDetail: true, dimDetail: true, softFront: space.active, ink: space.active ? "front" : "rest", detail, say: beside && where ? line([name, said(where)]) : undefined, open,
     badge, title: rail ? line([name, count, ...running]) : line([name, folder(space.folder, space.name), said(where)]),
     act: cx => view.showSpace(space, cx), unfold: folds ? cx => view.fold(key, !open, cx) : undefined, menu: () => spaceMenu(view, space.id),
     acts: rail ? [] : [{ id: "new", icon: "plus", name: "New terminal or agent here", act: cx => view.openNewFor(space.id, cx, key) }, { id: "more", icon: "ellipsis", name: "More", act: cx => view.list.menu(cx, key) }],

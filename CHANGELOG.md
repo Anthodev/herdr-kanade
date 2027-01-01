@@ -13,6 +13,10 @@
 - fix(sessions): limit Sessions and Go to results to the active space
 - fix(spaces): exclude agents with running sub-agents from idle counts
 
+### Performance
+
+- perf(spaces): assign space icons once per sidebar render
+
 ## [0.2.0] - 2027-01-01
 
 ### Features

@@ -1,5 +1,5 @@
 // What the column keeps of its own beside the world (lib/world.js): the icon of each space, an order being changed. Pure.
-import { SPACE_ICONS, spaceIcon } from "./icon.js";
+import { spaceIcons } from "./icon.js";
 
 export * from "./world.js";
 export { telling } from "./title.js";
@@ -7,12 +7,12 @@ export { telling } from "./title.js";
 /** The icons with one for each space, for good: the first time it is seen. The same object when nothing is new. @param {unknown} raw @param {string[]} ids every space, in order @returns {Record<string, string>} */
 export function settleIcons(raw, ids) {
   const kept = raw && typeof raw === "object" && !Array.isArray(raw) ? /** @type {Record<string, string>} */ (raw) : {};
-  const news = ids.filter(id => !SPACE_ICONS.some(name => name === kept[id]));
-  if (!news.length) return kept;
+  const assigned = spaceIcons(kept, ids);
+  if (!ids.some(id => assigned[id] !== kept[id])) return kept;
   // Those of spaces that are gone, or on a computer that is away: some are kept.
-  const next = { ...Object.fromEntries(Object.entries(kept).filter(([id]) => ids.includes(id) || Object.keys(kept).length < 200)) };
-  for (const id of news) next[id] = spaceIcon(id, next, ids);
-  return next;
+  const live = new Set(ids), all = Object.keys(kept).length < 200;
+  const retained = all ? kept : Object.fromEntries(Object.entries(kept).filter(([id]) => live.has(id)));
+  return { ...retained, ...assigned };
 }
 
 /** One order, with some of its ids put as `ids` says. @template {{ id: string }} T @param {T[]} list @param {string[]} ids @returns {T[]} */

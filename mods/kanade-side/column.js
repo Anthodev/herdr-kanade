@@ -102,9 +102,9 @@ export class Column {
   /** @param {Context} cx */
   render(cx) {
     const { nav, go, list, foot, floats } = this, s = sizes(), rail = this.rail = nav.width < NARROW, world = this.read(), width = nav.width;
-    this.settle(world, cx);
+    const assigned = this.settle(world, cx);
     this.rows = this.arrange(world);
-    const items = this.rows.map(row => itemOf(row, this)), at = nav.at(list, items);
+    const items = this.rows.map(row => itemOf(row, this, assigned)), at = nav.at(list, items);
     const quiet = rail || list.hand?.on;
     this.ring = !quiet && !this.editing && at?.ring ? at.key : null;
     if (quiet || !nav.inside) { list.hovered = null; this.pointerY = null; }
@@ -217,13 +217,15 @@ export class Column {
     return this.rail ? items.flatMap(/** @returns {Item[]} */ item => isBlock(item) || item.lv ? [] : [{ ...item, unfold: undefined, acts: undefined, title: item.title ?? [item.name, item.detail].filter(Boolean).join(", "), act: () => { run("kanade-core.fold"); } }]) : items;
   }
 
-  /** What has to be told to others, when it changed. @param {World} world @param {Context} cx */
+  /** What has to be told to others, when it changed. @param {World} world @param {Context} cx @returns {Record<string, string>} the icons as drawn, settled once for this drawing */
   settle(world, cx) {
-    if (checking()) return;
-    const order = agentOrder(world, agents().map(a => a.address)), sign = order.join();
-    if (sign !== this.agentSign) { this.agentSign = sign; setAgentOrder(order); }
-    const kept = shared(ICONS), ids = world.spaces.map(space => space.id);
-    if (ids.length && settleIcons(kept, ids) !== kept) cx.timer.after(0, () => { const kept = shared(ICONS), next = settleIcons(kept, ids); if (next !== kept) setShared(ICONS, next); });
+    const kept = shared(ICONS), ids = world.spaces.map(space => space.id), settled = settleIcons(kept, ids);
+    if (!checking()) {
+      const order = agentOrder(world, agents().map(a => a.address)), sign = order.join();
+      if (sign !== this.agentSign) { this.agentSign = sign; setAgentOrder(order); }
+      if (ids.length && settled !== kept) cx.timer.after(0, () => { const kept = shared(ICONS), next = settleIcons(kept, ids); if (next !== kept) setShared(ICONS, next); });
+    }
+    return settled;
   }
 
   /** The current row comes in sight when another becomes it, and stays there when others come above it or there is less room; never under the pointer, nor against the wheel. @param {number} tall @param {Context} cx */

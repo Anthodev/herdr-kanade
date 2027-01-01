@@ -1,5 +1,5 @@
 // Exercise the Space menu through its real panel, with only the native host stubbed out.
-import { byId, host, makeCx, texts } from "./lib-stubs.mjs";
+import { byId, host, makeCx, texts, tick } from "./lib-stubs.mjs";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
@@ -9,7 +9,8 @@ export const agents = () => [], machines = () => [], terminals = () => [], setAg
 registerHooks({ resolve: (name, context, next) => name === "herdr-stub" ? next("herdr", context) : name === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(name, context) });
 const { Column } = await import("../mods/kanade-side/column.js");
 const { spaceMenu } = await import("../mods/kanade-side/menus.js");
-const { SPACE_ICONS } = await import("../lib/icon.js");
+const { SPACE_ICONS, spaceIcon, spaceIcons } = await import("../lib/icon.js");
+const { settleIcons } = await import("../mods/kanade-side/model.js");
 const { IconPicker } = await import("../lib/icon-picker.js");
 
 const KEY = "kanade.spaceIcons";
@@ -174,6 +175,63 @@ test("the same picker for another target: its label, its own read and write, the
   floats.open(cx, "mod1", menu(), at, false); picker.open(cx, "mod1");
   state.alive = false; click("icon house"); await Promise.resolve();
   assert.deepEqual(writes, [["mod1", "rocket"], ["mod2", "rocket"]]); assert.equal(floats.isOpen(), false);
+});
+
+test("cold settling reads the kept icons a bounded number of times and allocates in order", () => {
+  const ids = Array.from({ length: 120 }, (_, i) => `s${i}`);
+  let reads = 0;
+  const counting = target => new Proxy(target, { get: (t, p, r) => { reads++; return Reflect.get(t, p, r); } });
+  const cold = settleIcons(counting({}), ids);
+  assert.deepEqual(ids.map(id => cold[id]), SPACE_ICONS.slice(0, 120), "cold, each space takes the next drawing");
+  assert.ok(reads <= 4 * ids.length + 4, `${reads} kept reads for ${ids.length} cold spaces`);
+  reads = 0;
+  const warm = counting(cold);
+  assert.equal(settleIcons(warm, ids), warm, "nothing new: the same object, nothing to write");
+  assert.ok(reads <= 4 * ids.length + 4, `${reads} kept reads for ${ids.length} warm spaces`);
+});
+
+test("allocation keeps choices and duplicates, replaces invalid ones, and falls back past the end", () => {
+  assert.deepEqual(spaceIcons({ a: "house", b: "house", c: "nope" }, ["a", "b", "c"]), { a: "house", b: "house", c: "lamp" });
+  assert.equal(spaceIcon("c", { a: "house", b: "house", c: "nope" }, ["a", "b", "c"]), "lamp");
+  const kept = { a: "house", b: "house" };
+  assert.equal(settleIcons(kept, ["a", "b"]), kept, "kept duplicates are not new");
+  assert.deepEqual(settleIcons({ a: "not-an-icon", b: "house" }, ["a", "b"]), { a: "lamp", b: "house" });
+  const count = SPACE_ICONS.length, many = Array.from({ length: count + 3 }, (_, i) => `s${i}`), assigned = spaceIcons({}, many);
+  assert.equal(assigned[many[count - 1]], SPACE_ICONS[count - 1]);
+  assert.deepEqual([assigned[many[count]], assigned[many[count + 1]], assigned[many[count + 2]]], [SPACE_ICONS[0], SPACE_ICONS[1], SPACE_ICONS[2]], "past the end, the place decides again");
+  assert.equal(spaceIcon(many[count], {}, many), SPACE_ICONS[0]);
+  assert.equal(spaceIcon("outside", {}, many.slice(0, count)), SPACE_ICONS[0], "outside the order, exhausted falls back to the first drawing");
+  assert.equal(spaceIcon("outside", { a: "house" }, ["a", "b"]), "map", "unknown spaces are allocated after the order");
+  const gone = n => Object.fromEntries(Array.from({ length: n }, (_, i) => [`gone${i}`, "house"]));
+  assert.deepEqual(settleIcons({ a: "house", ...gone(199) }, ["a", "b"]), { a: "house", b: "lamp" }, "at 200 kept, the gone are dropped");
+  const under = settleIcons({ a: "house", ...gone(198) }, ["a", "b"]);
+  assert.equal(Object.keys(under).length, 200, "under 200 kept, the gone stay");
+  assert.equal(under.gone0, "house"); assert.equal(under.b, "lamp");
+});
+
+test("a drawing reads the kept icons once, writes after it, and menus read them fresh", () => {
+  const { view, cx } = setup();
+  const ids = Array.from({ length: 60 }, (_, i) => `s${i}`);
+  view.world.spaces = ids.map(id => ({ id, name: id, tabs: [] }));
+  view.read = () => view.world; view.footItems = () => [];
+  let reads = 0, value = {};
+  Object.defineProperty(host.shared, KEY, { configurable: true, enumerable: true, get: () => { reads++; return value; }, set: v => { value = v; } });
+  try {
+    host.writes = 0; host.timers.splice(0);
+    view.render(cx);
+    assert.equal(reads, 1, "one read of the kept icons for the whole drawing");
+    assert.equal(host.writes, 0, "nothing is written while drawing");
+    value = { s0: SPACE_ICONS[5] };
+    const rows = spaceMenu(view, "s0").rows({ go: f => f });
+    assert.equal(rows.find(r => r.key === "icon").icon, SPACE_ICONS[5], "a menu outside the drawing reads the kept icons fresh");
+    tick(cx);
+    assert.equal(host.writes, 1, "the settled icons are written once, after the drawing");
+    assert.equal(value.s0, SPACE_ICONS[5], "the write re-reads what is kept then");
+    assert.equal(value.s1, SPACE_ICONS[0]);
+    assert.equal(Object.keys(value).length, ids.length);
+  } finally {
+    Object.defineProperty(host.shared, KEY, { configurable: true, enumerable: true, writable: true, value });
+  }
 });
 
 test("a stale click after the space goes away does not write", async () => {
