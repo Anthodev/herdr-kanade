@@ -16,7 +16,7 @@
 // kumi-sessions (MIT). Changed: the sessions of some folders alone, no cache on disk, no search in the text, other
 // machines, what is running read at once with `ps`, types. See licenses/herdr-LICENSE and herdr-NOTICE.
 import { agents, appHome, exec, hc, home, readTextFile, setShared, terminals } from "herdr";
-import { JJ_QUIET, onWindows, runGit } from "./repo.js";
+import { onWindows } from "./repo.js";
 
 /** @typedef {"claude" | "codex" | "omo" | "omp" | "pi"} Agent */
 /** `title`: the one it was given, else its first sentence. `prompt`: how it began. @typedef {{ agent: Agent, id: string, path: string, on: string | null, at: number, size: number, cwd: string, branch: string | null, title: string, prompt: string }} Session */
@@ -33,8 +33,6 @@ export const SHOW = "kanade.sessions.show";
 const FILES = 4000, MOST = 200, HUGE = 256 << 20, PROMPTS = 20;
 /** Files for one grep; greps at once; ms for each; bytes at the end of a file for its extract, then once more; characters kept of a message. */
 const MANY = 400, SOME = 60, LANES = 3, LONG = 20_000, TAILS = [256 << 10, 2 << 20], KEPT = 4000;
-/** ms a folder's repository is believed. */
-const TOPS = 300_000;
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 const baseOf = (/** @type {string} */ path) => path.replace(/\/+$/, "").replace(/^.*\//, "");
@@ -195,31 +193,31 @@ export function parseSession(file, head, titles, prompts, name, on) {
 
 /** What was read of each file: its head never changes, the rest when the file does. By machine. @type {Map<string, { heads: Map<string, Head>, read: Map<string, { at: number, size: number, session: Session | null }> }>} */
 const known = new Map();
-/** @type {Map<string, { top: string, at: number }>} */ const tops = new Map();
-
-/** The top of the repository a folder is in, of jj's workspace or git's worktree; else the folder. @param {string} folder @param {string | null} on */
-async function topOf(folder, on) {
-  const key = `${on ?? ""}\0${folder}`, was = tops.get(key);
-  if (was && Date.now() - was.at < TOPS) return was.top;
-  const jj = await exec("jj", [...JJ_QUIET, "root"], { cwd: folder, on, timeout: 5000 }).catch(/** @returns {null} */ () => null);
-  const said = jj?.code === 0 ? jj : await runGit(["rev-parse", "--show-toplevel"], folder, on, [], 5000).catch(/** @returns {null} */ () => null), line = said?.code === 0 ? said.stdout.trim() : "";
-  const top = line.startsWith("/") ? line : folder;
-  if (tops.size > 200) tops.clear();
-  tops.set(key, { top, at: Date.now() });
-  return top;
-}
 
 /** Whether a session started in one of the folders, or below. Everything is below the home: there, only those started in it. @param {string} cwd @param {string[]} folders @param {string} own the home */
 export const within = (cwd, folders, own) => folders.some(f => cwd === f || (f !== own && f !== "/" && cwd.startsWith(`${f}/`)));
 
+/** Keep the space folder unless all its terminals agree on a folder outside it. Without a folder of its own, use every known terminal folder. @param {import("herdr").SpaceInfo} space @param {import("herdr").PaneInfo[]} all @param {string} own the home of this computer */
+export function foldersOf(space, all, own) {
+  const folder = (space.folder || "").replace(/\/+$/, "");
+  const tabs = new Set(space.tabs.map(tab => tab.id)), machine = (/** @type {string} */ t) => t.includes("/") ? t.slice(0, t.lastIndexOf("/")) : null;
+  const live = all.filter(p => p.terminal && tabs.has(p.tab) && machine(p.terminal) === space.machine);
+  const folders = new Set(live.flatMap(p => p.cwd ? [p.cwd.replace(/(.)\/+$/, "$1")] : []));
+  if (folder && (space.machine || folder !== own)) {
+    const [cwd] = folders;
+    return [folders.size === 1 && live.every(p => p.cwd) && !cwd.startsWith(`${folder}/`) ? cwd : folder];
+  }
+  return folders.size ? [...folders].sort() : [space.folder === "/" ? "/" : "~"];
+}
+
 /**
- * The sessions started in these folders, in their repository (of git or jj), or below, the newest first.
+ * The sessions started in these folders or below them, the newest first.
  * @param {{ on?: string | null, folders: string[], most?: number }} o `on`: a space's `machine`. `folders`: absolute; "~" or "" for the home
  * @returns {Promise<{ sessions: Session[], more: boolean }>} `more`: there are older ones
  */
 export async function listSessions({ on = null, folders, most = MOST }) {
   if (onWindows(on)) throw new Error("Sessions aren’t read on Windows without WSL.");
-  const [found, roots] = await Promise.all([homesAsked(on).then(asked => exec("sh", ["-c", FIND, "sh", ...asked], { on, timeout: LONG })), Promise.all(folders.map(f => /^~?$/.test(f) ? "" : topOf(f, on)))]);
+  const found = await homesAsked(on).then(asked => exec("sh", ["-c", FIND, "sh", ...asked], { on, timeout: LONG }));
   const { homes, files } = parseFiles(found.stdout), key = on ?? "", { heads, read } = known.get(key) ?? { heads: new Map(), read: new Map() };
   if (!homes.home) throw new Error(found.stderr.trim() || "This machine didn’t answer.");
   known.set(key, { heads, read });
@@ -233,7 +231,7 @@ export async function listSessions({ on = null, folders, most = MOST }) {
     for (const f of part) heads.set(f.path, { size: f.size, ...parseHead(said.get(f.path) ?? []) });
   });
 
-  const all = [...new Set(folders.flatMap((f, i) => (roots[i] ? [f, roots[i]] : [homes.home]).map(path => path.replace(/(.)\/+$/, "$1"))))];
+  const all = [...new Set(folders.map(f => (/^~?$/.test(f) ? homes.home : f).replace(/(.)\/+$/, "$1")))];
   const mine = files.filter(f => { const head = heads.get(f.path); return head?.cwd && !head.hidden && within(head.cwd, all, homes.home); });
   /** @type {Session[]} */ const sessions = [];
   // Some turn out to be empty: the next ones take their place.

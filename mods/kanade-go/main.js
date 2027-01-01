@@ -27,7 +27,7 @@ import { askEditor } from "./open.js";
 import { firstLines, inspectProps, lastLines, open, placeOf } from "./ops.js";
 import { SESSIONS } from "./past.js";
 import { Results, peekBlock } from "./results.js";
-import { logoOf } from "./sessions.js";
+import { foldersOf, logoOf } from "./sessions.js";
 import { sizes, windowSize } from "./sizes.js";
 import { entry, first, places, search } from "./sources.js";
 import { palette } from "./theme.js";
@@ -45,6 +45,13 @@ const WHERE = "KanadeGo", KEYS = { up: "kanade.go.up", down: "kanade.go.down", p
 /** keys.json when they were put in: Herdr forgets them when it changes. */
 let bound = "";
 
+// Only the effective folders matter: a terminal may move without changing the scope.
+function sessionSource(all = spaces(), views = panes()) {
+  const space = all.find(s => s.active) ?? null, own = home();
+  const key = space && JSON.stringify([space.id, space.machine, foldersOf(space, views, own)]);
+  return { space, panes: views, home: own, key };
+}
+
 class GoTo {
   /** @param {AsyncContext} cx */
   constructor(cx) {
@@ -61,6 +68,7 @@ class GoTo {
     /** @type {Entry[]} */ this.files = [];
     /** @type {Entry[]} */ this.lines = [];
     /** @type {Entry[]} */ this.past = [];
+    /** @type {string | null} */ this.pastKey = null;
     /** @type {import("./files.js").Listing | null} */ this.ix = null;
     this.looking = { list: false, files: false, lines: false }; this.trouble = { files: "", lines: "" };
     /** @type {Words | null} */ this.words = null;
@@ -81,12 +89,15 @@ class GoTo {
   async begin(cx) {
     const { place } = this;
     askEditor();
-    if (!place) return;
     cx.spawn(async cx => {
-      const list = await SESSIONS.list(place).catch(() => []);
+      const source = sessionSource();
+      const list = await SESSIONS.list(source).catch(() => []);
+      if (this.gone || source.key !== sessionSource().key) return;
+      this.pastKey = source.key;
       this.past = list.map(one => entry({ key: `p-${one.path}`, kind: "session", icon: logoOf(one.agent), name: names("title", one.title), detail: ["session", ago(Math.max(0, Date.now() - one.at))].join(", "), act: () => SESSIONS.open(one) }));
       if (this.past.length) cx.notify();
     });
+    if (!place) return;
     this.looking.list = true;
     try { this.ix = await listFiles(place); } catch { this.trouble.files = "can’t be read"; }
     this.looking.list = false;
@@ -96,8 +107,9 @@ class GoTo {
 
   /** @returns {Entry[]} */
   entries() {
-    const live = terminals() ?? [], kept = /** @type {any} */ (shared("kanade.spaceIcons")), order = spaces().map(space => space.id);
-    const { spaces: world } = worldOf({ spaces: spaces(), panes: panes(), terminals: live, kids: liveKids(live.filter(t => t.state === "live").map(t => t.address)), shells: shellsOf(shared(QUICK)) });
+    const all = spaces(), views = panes(), live = terminals() ?? [], kept = /** @type {any} */ (shared("kanade.spaceIcons")), order = all.map(space => space.id);
+    if (this.past.length && this.pastKey !== sessionSource(all, views).key) this.past = [];
+    const { spaces: world } = worldOf({ spaces: all, panes: views, terminals: live, kids: liveKids(live.filter(t => t.state === "live").map(t => t.address)), shells: shellsOf(shared(QUICK)) });
     return [...places(world, {
       iconOf: id => spaceIcon(id, kept, order), peek: hidden() ? null : lastLines, tab: id => { run("tab.select", { id }); }, space: id => { run("space.select", { id }); },
       helper: openHelper,
@@ -262,7 +274,7 @@ class GoTo {
   /** Goes there, once: Enter can come twice. @param {string | null} key @param {Context | AsyncContext} _cx */
   pick(key, _cx) {
     const row = this.rows.find(row => row.key === key);
-    if (!row || this.gone) return;
+    if (!row || this.gone || (row.kind === "session" && this.pastKey !== sessionSource().key)) return;
     this.close();
     row.act();
   }

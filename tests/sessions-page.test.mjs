@@ -18,7 +18,7 @@ registerHooks({ resolve: (name, context, next) => {
   if (name === "./sessions.js" && from.includes("/kanade-sessions/main.js")) return { url: url(SESSIONS), shortCircuit: true };
   return next(name, context);
 } });
-const { SessionsPage, foldersOf } = await import("../mods/kanade-sessions/main.js"), { quoted, tabName } = await import("../mods/kanade-sessions/actions.js");
+const { SessionsPage } = await import("../mods/kanade-sessions/main.js"), { foldersOf } = await import("../mods/kanade-sessions/sessions.js"), { quoted, tabName } = await import("../mods/kanade-sessions/actions.js");
 
 const session = (n, more = {}) => ({ agent: "claude", id: `id${n}`, path: `/s/${n}`, on: null, at: Date.now() - n * 3_600_000, size: 1, cwd: "/w/atlas", branch: "main", title: `Session ${n}`, prompt: "", ...more });
 const space = (id, more = {}) => ({ id, name: id, folder: `/w/${id}`, machine: null, active: true, tabs: [{ id: `${id}-tab` }], ...more });
@@ -32,9 +32,36 @@ beforeEach(() => {
 const open = async () => { const page = new SessionsPage(cx); await settle(); return page; };
 const keys = page => page.rows().map(r => r.key), row = (page, key) => page.rows().find(r => r.key === key), menu = item => item.menu().rows({ go: f => f }).filter(Boolean);
 
-test("where a space works: its folder and those of its terminals, not another's, nor the home", () => {
-  const panes = [{ terminal: "t1", tab: "atlas-tab", cwd: "/w/atlas/src" }, { terminal: "t2", tab: "other", cwd: "/w/other" }, { terminal: "vps/t3", tab: "atlas-tab", cwd: "/far" }, { terminal: null, tab: "atlas-tab" }];
-  assert.deepEqual(foldersOf(space("atlas"), panes, "/home/me"), ["/w/atlas", "/w/atlas/src"]); assert.deepEqual(foldersOf(space("atlas", { folder: "/home/me" }), panes, "/home/me"), ["/w/atlas/src"]); assert.deepEqual(foldersOf(space("atlas", { folder: "" }), [], "/home/me"), ["~"]);
+test("divided terminals keep the space folder; without one, use their folders", () => {
+  const panes = [{ terminal: "t1", tab: "atlas-tab", cwd: "/w/atlas/src" }, { terminal: "t4", tab: "atlas-tab", cwd: "/w/foreign" }, { terminal: "t2", tab: "other", cwd: "/w/other" }, { terminal: "vps/t3", tab: "atlas-tab", cwd: "/far" }, { terminal: null, tab: "atlas-tab" }];
+  assert.deepEqual(foldersOf(space("atlas"), panes, "/home/me"), ["/w/atlas"], "a terminal gone to another project doesn't widen it");
+  assert.deepEqual(foldersOf(space("atlas", { folder: "/w/atlas/" }), panes, "/home/me"), ["/w/atlas"]);
+  assert.deepEqual(foldersOf(space("atlas", { folder: "/home/me" }), panes, "/home/me"), ["/w/atlas/src", "/w/foreign"], "no folder of its own: those of its terminals");
+  assert.deepEqual(foldersOf(space("atlas", { folder: "/" }), panes, "/home/me"), ["/w/atlas/src", "/w/foreign"]);
+  assert.deepEqual(foldersOf(space("atlas", { folder: "" }), panes, "/home/me"), ["/w/atlas/src", "/w/foreign"]);
+  assert.deepEqual(foldersOf(space("atlas", { folder: "" }), [], "/home/me"), ["~"]);
+  assert.deepEqual(foldersOf(space("atlas", { folder: "/" }), [], "/home/me"), ["/"], "root is not the home");
+});
+test("only unanimous terminals outside the space folder replace it", () => {
+  const at = (...paths) => foldersOf(space("atlas", { folder: "/w/atlas/" }), paths.map((cwd, i) => ({ terminal: `t${i}`, tab: "atlas-tab", cwd })), "/home/me");
+  assert.deepEqual(at(), ["/w/atlas"]);
+  assert.deepEqual(at("/w/atlas/src/"), ["/w/atlas"], "a descendant doesn't narrow the scope");
+  assert.deepEqual(at("/w/atlas-old/"), ["/w/atlas-old"], "a shared prefix is not a descendant");
+  assert.deepEqual(at("/other", "/another"), ["/w/atlas"]);
+  assert.deepEqual(at("/home/me/"), ["/home/me"]);
+  assert.deepEqual(at("/"), ["/"]);
+  assert.deepEqual(at("/other", null), ["/w/atlas"], "a terminal with no cwd cannot confirm the move");
+});
+test("Sessions follows both terminals of the space, ignoring other tabs and machines", async () => {
+  host.shared["kanade.right"].page["herdr-kanade"] = "sessions";
+  host.spaces = [space("herdr-kanade", { folder: "/js/kumi", tabs: [{ id: "a" }, { id: "b" }] })];
+  host.panes = [{ terminal: "t1", tab: "a", cwd: "/js/herdr-kanade" }, { terminal: "t2", tab: "b", cwd: "/js/herdr-kanade/" },
+    { terminal: "t3", tab: "c", cwd: "/else" }, { terminal: "vps/t4", tab: "a", cwd: "/else" }, { terminal: null, tab: "a", cwd: "/else" }];
+  await open(); assert.deepEqual(host.lists[0].folders, ["/js/herdr-kanade"]);
+});
+test("reads for the folder of the open space alone", async () => {
+  host.panes = [{ terminal: "t1", tab: "atlas-tab", cwd: "/w/atlas/src" }, { terminal: "t2", tab: "atlas-tab", cwd: "/w/foreign" }];
+  await open(); assert.deepEqual(host.lists[0].folders, ["/w/atlas"]);
 });
 test("a row for each: agent, title, age; the title of the page counts them", async () => {
   const page = await open(); assert.deepEqual(page.rows().map(r => [r.name, r.detail, r.icon.key]), [["Session 1", "1 h", "claude"], ["Session 2", "2 h", "claude"], ["Session 3", "3 h", "claude"]]); assert.equal(host.shared["kanade.news.sessions"].text, "3");
@@ -93,6 +120,22 @@ test("an extract unfolds under its row, without markup, and is let go when it fo
 test("nothing moves under the pointer: newer ones wait for it to leave", async () => {
   const page = await open(); page.nav.inside = true; host.sessions = [session(0), session(3), session(1)]; page.due = 0; page.look(cx); await settle();
   assert.deepEqual(keys(page), ["/s/1", "/s/2", "/s/3"], "one that is gone too"); page.nav.inside = false; page.render(cx); assert.deepEqual(keys(page), ["/s/0", "/s/3", "/s/1"]);
+});
+test("a new scope in the same space drops the old rows even under the pointer or on failure", async () => {
+  const page = await open(); page.nav.inside = true;
+  host.panes = [{ terminal: "t1", tab: "atlas-tab", cwd: "/new" }];
+  host.sessions = [session(4, { cwd: "/new" })]; page.look(cx);
+  assert.deepEqual(keys(page), [], "no old rows while reading");
+  await settle(); assert.deepEqual(keys(page), ["/s/4"]);
+  host.panes = []; host.fails = true; page.look(cx); await settle();
+  assert.match(page.rows()[0].name, /can’t be read/);
+  assert.deepEqual(host.shared["kanade.news.sessions"], { state: null });
+});
+test("a read in flight cannot restore rows after the same space changes scope", async () => {
+  const page = await open();
+  page.due = 0; page.look(cx);
+  host.spaces[0].folder = "/next"; host.sessions = [session(5, { cwd: "/next" })]; page.look(cx);
+  await settle(); assert.deepEqual(host.lists.at(-1).folders, ["/next"]); assert.deepEqual(keys(page), ["/s/5"]);
 });
 test("names hidden: neither the title, the branch, nor what was said", async () => {
   host.options.hide_names = true; const page = await open(); row(page, "/s/1").act(cx); await settle(); const said = [row(page, "/s/1").name, row(page, "/s/1").say, menu(row(page, "/s/1")), row(page, "/s/1").menu().label, ...texts(row(page, "x//s/1").draw(300))].join();

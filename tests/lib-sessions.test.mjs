@@ -128,14 +128,16 @@ test("a machine that is away rejects, Windows too, another machine is asked ther
   host.platform = "windows"; await assert.rejects(S.listSessions({ folders: [A] }), /Windows/); assert.equal((await S.liveSessions()).size, 0);
 });
 const jj = spawnSync("jj", ["--version"]).status === 0;
-test("from a folder of a repository, those of all of it: git, jj with git, jj alone; its other worktrees not", { skip: !jj && "no jj" }, async () => {
+test("only the folders asked for and below them: not the repository above, git, jj with git, jj alone; its other worktrees not", { skip: !jj && "no jj" }, async () => {
   const run = (cwd, cmd, ...args) => execFileSync(cmd, args, { cwd, env, stdio: "pipe" }), W = join(CODE, "repos"); let n = 60;
   for (const [name, make] of [["git", d => run(d, "git", "init", "-q")], ["both", d => run(d, "jj", "git", "init", "--colocate")], ["alone", d => run(d, "jj", "git", "init", "--no-colocate")]]) {
-    const top = join(W, name); mkdirSync(join(top, "deep"), { recursive: true }); make(top); claude(n++, top, 5, [[`At the top of ${name}`, "x"]]);
-    assert.deepEqual(titles(await list([join(top, "deep")])), [`At the top of ${name}`], name);
+    const top = join(W, name); mkdirSync(join(top, "deep"), { recursive: true }); make(top);
+    claude(n++, top, 5, [[`At the top of ${name}`, "x"]]); claude(n++, join(top, "deep"), 4, [[`Deep in ${name}`, "x"]]);
+    assert.deepEqual(titles(await list([join(top, "deep")])), [`Deep in ${name}`], name);
+    assert.deepEqual(titles(await list([top])), [`Deep in ${name}`, `At the top of ${name}`], name);
   }
   run(join(W, "alone"), "jj", "workspace", "add", "../second"); claude(n++, join(W, "second"), 1, [["In the second", "x"]]);
-  assert.deepEqual(titles(await list([join(W, "alone")])), ["At the top of alone"]); assert.deepEqual(titles(await list([join(W, "second")])), ["In the second"]);
+  assert.deepEqual(titles(await list([join(W, "alone")])), ["Deep in alone", "At the top of alone"]); assert.deepEqual(titles(await list([join(W, "second")])), ["In the second"]);
 });
 
 /* ---------- running ---------- */

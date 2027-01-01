@@ -21,7 +21,7 @@ import { hidden, names } from "./names.js";
 import { Nav } from "./nav.js";
 import { Page } from "./page.js";
 import { lowNow, pageNow, publish, rightNow } from "./right.js";
-import { AGENT_NAMES, SHOW, commandOf, listSessions, liveSessions, logoOf, readExtract, sessionAsked } from "./sessions.js";
+import { AGENT_NAMES, SHOW, commandOf, foldersOf, listSessions, liveSessions, logoOf, readExtract, sessionAsked } from "./sessions.js";
 import { sizes } from "./sizes.js";
 import { palette } from "./theme.js";
 import { everyMinute, since } from "./time.js";
@@ -40,14 +40,6 @@ const ASKED = 90, SAID = 220, LINES = 5;
 /** Words alone: the marks of Markdown say nothing here. @param {string} text */
 const prose = text => text.replace(/^\s*```.*$/gm, "").replace(/^\s*#+\s+/gm, "").replace(/\*\*|`/g, "").replace(/\n\s*\n/g, "\n").trim();
 const clip = (/** @type {string} */ text, /** @type {number} */ n) => text.length > n ? `${text.slice(0, n).replace(/\s+\S*$/, "")}…` : text;
-
-/** Where a space works: the folder it was made for, unless that is the home, and those its terminals are in now. @param {import("herdr").SpaceInfo} space @param {import("herdr").PaneInfo[]} all @param {string} own the home of this computer */
-export function foldersOf(space, all, own) {
-  const tabs = new Set(space.tabs.map(tab => tab.id)), machine = (/** @type {string} */ t) => t.includes("/") ? t.slice(0, t.lastIndexOf("/")) : null;
-  const live = all.flatMap(p => p.terminal && p.cwd && tabs.has(p.tab) && machine(p.terminal) === space.machine ? [p.cwd] : []);
-  const folders = new Set([...(space.folder && (space.machine || space.folder !== own) ? [space.folder] : []), ...live]);
-  return folders.size ? [...folders].sort() : ["~"];
-}
 
 export class SessionsPage {
   /** @param {AsyncContext} cx */
@@ -81,20 +73,24 @@ export class SessionsPage {
   look(cx) {
     if (!this.page.here()) return;
     const space = spaces().find(s => s.active);
-    if ((space?.id ?? null) !== (this.now?.id ?? null)) this.enter(space ?? null, cx);
+    this.enter(space ?? null, cx);
     const { now } = this;
     if (!space || !now || this.busy || !this.seen()) return;
-    now.folders = foldersOf(space, panes(), home()); now.on = space.machine;
     const read = this.wants(now);
-    if (read !== this.read || Date.now() >= this.due) this.load(now, read, cx);
+    if (!now.ready || read !== this.read || Date.now() >= this.due) this.load(now, read, cx);
   }
   /** @param {Kept} now */
   wants = now => JSON.stringify([now.id, now.on, now.folders, now.most, agents().map(a => [a.address, a.app])]);
 
   /** @param {import("herdr").SpaceInfo | null} space @param {AsyncContext} cx */
   enter(space, cx) {
+    // A changed scope starts fresh: even a read still in flight belongs to the old rows.
+    const folders = space ? foldersOf(space, panes(), home()) : [], was = space && this.kept.get(space.id);
+    const now = space && (was && was.on === space.machine && was.folders.join("\0") === folders.join("\0") ? was :
+      { id: space.id, on: space.machine, folders, sessions: new Map(), drawn: new Map(), more: false, most: MOST, live: new Map(), open: new Set(), extracts: new Map(), offset: 0, ready: false, failed: false });
+    if (this.now === now) return;
     if (this.now) this.now.offset = this.list.offset;
-    const now = this.now = space && (this.kept.get(space.id) ?? { id: space.id, on: space.machine, folders: [], sessions: new Map(), drawn: new Map(), more: false, most: MOST, live: new Map(), open: new Set(), extracts: new Map(), offset: 0, ready: false, failed: false });
+    this.now = now;
     this.asked = true; this.slow = false; this.list.still();
     if (now) {
       this.kept.delete(now.id); this.kept.set(now.id, now);
@@ -120,6 +116,7 @@ export class SessionsPage {
       // A slow machine is asked less often.
       this.due = Date.now() + Math.max(EVERY, 10 * (Date.now() - began));
       if (this.now === now) { this.sort(now); this.say(); this.extracts(now, cx); }
+      else this.look(cx);
       cx.notify();
     });
   }

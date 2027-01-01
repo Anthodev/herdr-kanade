@@ -9,8 +9,17 @@ import { test } from "node:test";
 import { byId, host, makeCx, texts } from "./lib-stubs.mjs";
 // The stubs know nothing of programs: here they really run.
 host.exec = async (cmd, args, o = {}) => { const r = spawnSync(cmd, args, { cwd: o.cwd, encoding: "utf8", env: host.env ?? process.env }); if (r.error) throw r.error; return { code: r.status, stdout: r.stdout, stderr: r.stderr }; };
-const MORE = "\nexport const exec = (...a) => h.exec(...a), hc = async () => ({ code: 1, stdout: '', stderr: '' });";
+const MORE = "\nexport const closeOverlay = () => {}, exec = (...a) => h.exec(...a), hc = async () => ({ code: 1, stdout: '', stderr: '' }), agents = () => h.agents ?? [], terminals = () => h.terminals ?? [];";
 registerHooks({ load: (url, context, next) => { const got = next(url, context); return url.startsWith("data:") && String(got.source).includes("export const openOverlay") ? { ...got, source: String(got.source) + MORE } : got; } });
+// past.js reads through sessions.js: here, only what it asks for is kept, the rest of the real module as it is.
+const PAST = `export * from "sessions-real-go"; const h = globalThis.kanadeHost;
+export const listSessions = async o => { (h.sessionLists ??= []).push(o); return { sessions: h.pastSessions ?? [], more: false }; };`;
+registerHooks({ resolve: (name, context, next) => {
+  const from = context.parentURL ?? "";
+  if (name === "./sessions.js" && from.includes("/kanade-go/past.js")) return { url: `data:text/javascript,${encodeURIComponent(PAST)}`, shortCircuit: true };
+  if (name === "sessions-real-go") return { url: new URL("../mods/kanade-go/sessions.js", import.meta.url).href, shortCircuit: true };
+  return next(name, context);
+} });
 const { first, places, search } = await import("../mods/kanade-go/sources.js"), { worldOf } = await import("../mods/kanade-go/world.js");
 const { commandEntries, settingEntries } = await import("../mods/kanade-go/commands.js");
 const { OPTIONS } = await import("../mods/kanade-go/options.js");
@@ -18,6 +27,8 @@ const { Words, around, readLines } = await import("../mods/kanade-go/words.js");
 const { listFiles, readList } = await import("../mods/kanade-go/files.js");
 const { open: openFile, placeOf, under } = await import("../mods/kanade-go/ops.js"), { askEditor } = await import("../mods/kanade-go/open.js");
 const { Results } = await import("../mods/kanade-go/results.js"), { pieces } = await import("../mods/kanade-go/row.js");
+const { SESSIONS } = await import("../mods/kanade-go/past.js");
+const { default: Go } = await import("../mods/kanade-go/main.js");
 
 const program = (key, more = {}) => ({ key, name: key, icon: null, tint: true, tile: null, color: null, shell: false, agent: false, ...more }), PI = program("pi", { name: "Pi", agent: true }), SH = program("shell", { name: "zsh", shell: true });
 const tab = (id, active = false, name = null) => ({ id, index: 1, name: name ?? "1", named: Boolean(name), active, status: null, panes: 1 });
@@ -55,6 +66,28 @@ test("the folder is the one Files shows", () => {
   assert.deepEqual(at({}, "/code/a/src"), { root: "/code/a", other: "/code/a/src", on: null }); assert.equal(at({}, "/else").root, "/else");
   assert.equal(at({ folder: "/home/me" }, "/home/me/x").root, "/home/me/x"); assert.equal(at({ machine: "vps" }, null).on, "vps"); assert.equal(at({}, "/code/ab").root, "/code/ab");
   assert.equal(under("/", "a/b"), "/a/b"); assert.equal(under("/x/", "b"), "/x/b"); assert.equal(under("C:\\x", "a/b"), "C:\\x\\a\\b");
+});
+test("sessions in Go to follow unanimous terminals of the active space and its machine", async () => {
+  const at = (o, cwd) => { const s = space("a", [tab("a1", true)], { active: true, ...o }); return [s, [pane("t1", "a1", { cwd })]]; };
+  host.shared = {}; host.sessionLists = []; host.pastSessions = [{ agent: "claude", id: "1", path: "/s/1", title: "Kept" }];
+  const [own, gone] = at({ folder: "/js/kumi" }, "/js/herdr-kanade");
+  gone.push(pane("t2", "a1", { cwd: "/js/herdr-kanade/" }));
+  assert.deepEqual(await SESSIONS.list({ space: own, panes: gone, home: "/home/me" }), host.pastSessions);
+  assert.deepEqual(host.sessionLists, [{ on: null, folders: ["/js/herdr-kanade"], most: 200 }]);
+  gone[0].cwd = "/else";
+  assert.equal(placeOf({ spaces: [own], panes: gone, focused: { pane: "pt1", terminal: "t1", cwd: "/else" }, home: "/home/me" }).root, "/else", "Files still follows the terminal elsewhere");
+  await SESSIONS.list({ space: own, panes: gone, home: "/home/me" });
+  assert.deepEqual(host.sessionLists.at(-1).folders, ["/js/kumi"], "the terminals disagree");
+  const [remote, far] = at({ machine: "vps", folder: "/w/a" }, "/else");
+  host.sessionLists = []; await SESSIONS.list({ space: remote, panes: far, home: "/home/me" });
+  assert.deepEqual(host.sessionLists, [{ on: "vps", folders: ["/w/a"], most: 200 }], "its machine and its folder");
+  far.push(pane("vps/t2", "a1", { cwd: "/remote" }));
+  await SESSIONS.list({ space: remote, panes: far, home: "/home/me" });
+  assert.deepEqual(host.sessionLists.at(-1), { on: "vps", folders: ["/remote"], most: 200 });
+  const [bare, here] = at({ folder: "/home/me" }, "/w/work");
+  host.sessionLists = []; await SESSIONS.list({ space: bare, panes: here, home: "/home/me" });
+  assert.deepEqual(host.sessionLists.at(-1).folders, ["/w/work"], "no folder of its own: those of its terminals, as in Sessions");
+  assert.deepEqual(await SESSIONS.list({ space: null, panes: [], home: "/home/me" }), []);
 });
 test("the answer of the shell, whole or cut", () => {
   const place = { root: "/r", other: "/o", on: null };
@@ -109,4 +142,43 @@ test("a file opens at its line, in the way of each editor", async () => {
       assert.equal(spawnSync(argv[0], argv.slice(1), { encoding: "utf8", env: { ...process.env, VISUAL: "", EDITOR: `${dir}/${editor}` } }).stdout.trim(), said);
     }
   } finally { host.env = null; host.spaces = []; rmSync(dir, { recursive: true, force: true }); }
+});
+
+function openGo(t, folder) {
+  t.mock.method(host, "exec", async () => ({ code: 0, stdout: "", stderr: "" }));
+  host.spaces = [space("a", [], { active: true, folder })];
+  host.shared = {}; host.sessionLists = []; host.pastSessions = [{ agent: "claude", at: Date.now(), path: "/s/1", title: "Kept" }];
+  const cx = makeCx(), view = new Go();
+  view.init(null, cx);
+  return { go: view.view, cx, done: new Promise(resolve => setImmediate(resolve)) };
+}
+
+test("Go to reads home sessions even without a folder for file search", async t => {
+  const { go, done } = openGo(t, "");
+  await done;
+  assert.equal(go.place, null);
+  assert.deepEqual(host.sessionLists, [{ on: null, folders: ["~"], most: 200 }]);
+  assert.ok(go.entries().some(e => e.key === "p-/s/1"));
+});
+
+test("Go to discards a session read finished in another space, even with the same folder", async t => {
+  const { go, done } = openGo(t, "/work");
+  assert.equal(host.sessionLists.length, 1);
+  host.spaces[0].id = "b";
+  await done;
+  host.spaces[0].id = "a";
+  assert.ok(!go.entries().some(e => e.kind === "session"));
+});
+
+test("Go to hides stale sessions and cannot pick them between draws", async t => {
+  const { go, cx, done } = openGo(t, "/work");
+  await done;
+  go.input.set_value("Kept"); go.input.heard.change({}, cx); go.render(cx);
+  assert.equal(go.list.pointed, "p-/s/1");
+  host.spaces[0].folder = "/next";
+  go.input.heard.submit({}, cx);
+  assert.equal(go.gone, false);
+  go.render(cx);
+  assert.ok(!go.rows.some(e => e.kind === "session"));
+  assert.equal(host.sessionLists.length, 1, "no read during render");
 });

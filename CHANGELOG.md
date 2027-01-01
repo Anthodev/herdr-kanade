@@ -9,6 +9,7 @@
 ### Fixes
 
 - fix(spaces): right-align idle agent counts when branch names are hidden
+- fix(sessions): limit Sessions and Go to results to the active space
 
 ## [0.2.0] - 2027-01-01
 

@@ -121,7 +121,7 @@ The editor accepts UTF-8 text up to 512 KiB. Remote files and files with mixed l
 
 Expand an agent’s tab in the left column to see its last hour of activity, including work by its sub-agents. The same timeline appears above the sub-agents when the tab expands automatically. Collapse the tab to hide both.
 
-**Sessions** lists recent Claude Code, Codex, OMO, OMP and Pi conversations for the space folder, its repository and their subfolders. The home folder and `/` match only sessions started there. Preview an exchange, resume or fork with the corresponding CLI, or return to a running tab. There is no full-text search of transcripts or action to send the last exchange to an agent.
+**Sessions** and **Go to** show recent Claude Code, Codex, OMO, OMP and Pi conversations started in the open space’s folder or its subfolders. If all the space’s terminals are in the same folder outside that tree, both use that folder instead. A space with no folder of its own uses the folders its terminals are in now. The home folder and `/` match only sessions started there. Preview an exchange, resume or fork with the corresponding CLI, or return to a running tab. There is no full-text search of transcripts or action to send the last exchange to an agent.
 
 **Pi is optional.** Without an extension, Kanade can still find Claude Code and OMP tasks and Pi subprocesses. A conversation is offered only when Kanade can identify its file. Internal Pi sub-agents and workflows are reported only when Kanade's own optional Pi extension is installed; it writes `~/.cache/herdr-kanade/context/pi/<terminal>.json` for the Herdr terminal Pi runs in. Context gauges also depend on available session or integration data.
 
