@@ -22,13 +22,9 @@ Follow work on the left, type in the middle and review changes on the right.</p>
 
 Kanade keeps the terminal in view while you check a diff or return to an agent that needs input. It works in a plain folder, a Git worktree or a Jujutsu workspace.
 
-```text
-Spaces and tabs      Active tab                 Files · Sessions
-  Shell              ┌──────────┬──────────┐    File tree and diffs
-  Agent              │ Terminal │ Terminal │    ────────────────────────
-    Sub-agent        │          │          │    Optional second page
-Quotas and machine   └──────────┴──────────┘    e.g. a checklist
-```
+![Kanade in Mocha with spaces and agents on the left, a trail profile and tests in stacked terminals, and Git changes in the file tree on the right](preview.png)
+
+Full-size screenshots: [Mocha · Split terminals](https://github.com/Anthodev/herdr-kanade/blob/develop/docs/images/kanade-mocha.png) · [Dark · Go to search](https://github.com/Anthodev/herdr-kanade/blob/develop/docs/images/kanade-dark.png)
 
 **Find the work that needs you without leaving the current tab to check each agent.**
 
