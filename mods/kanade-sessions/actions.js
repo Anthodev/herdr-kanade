@@ -24,7 +24,7 @@ const here = ({ on }) => (spaces().find(s => s.active)?.machine ?? null) === on;
 export async function resume(session, { beside = false, fork = false } = {}) {
   const { cwd: folder, on } = session, argv = commandOf(session, fork);
   // An agent only finds its session from its folder, and worktrees come and go.
-  const there = await exec("test", ["-d", folder], { on }).catch(() => null);
+  const there = await exec("test", ["-d", folder], { on }).catch(/** @returns {null} */ () => null);
   if (there?.code !== 0) { sorry(there ? "The folder of this session is gone" : "This machine didn’t answer", there ? "Make it again, then resume." : undefined); return; }
   if (!here(session)) return;
   if (beside) run("terminal.open", { argv, folder, place: "right" });

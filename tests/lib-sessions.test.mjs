@@ -122,6 +122,13 @@ test("two hundred, then the older ones; empty ones don't count", async () => {
   const some = await S.listSessions({ folders: [M], most: 100 }); assert.equal(some.sessions.length, 100); assert.equal(some.more, true); assert.equal(some.sessions[0].title, "Question 1");
   const all = await S.listSessions({ folders: [M] }); assert.equal(all.sessions.length, 200); assert.equal(all.more, true); const rest = await S.listSessions({ folders: [M], most: 400 }); assert.equal(rest.sessions.length, 207); assert.equal(rest.more, false);
 });
+test("folders null lists every folder's sessions; empty folders list none", async () => {
+  const E = join(CODE, "everywhere");
+  claude(500, join(E, "one"), 30, [["In one", "x"]]); claude(501, join(E, "two", "deep"), 20, [["In two", "x"]]);
+  assert.deepEqual(titles(await S.listSessions({ folders: null }).then(r => r.sessions)).filter(t => t.startsWith("In ")), ["In two", "In one"]);
+  assert.deepEqual(await list([]), []);
+  assert.deepEqual(titles(await list([join(E, "one")])), ["In one"]);
+});
 test("a machine that is away rejects, Windows too, another machine is asked there", async () => {
   await assert.rejects(S.listSessions({ folders: [A], on: "nowhere/x" }).then(() => { away = true; return S.listSessions({ folders: [A], on: "vps" }); }), /unreachable/);
   away = false; calls = []; assert.equal((await list([A], { on: "vps" })).length, 5); assert.ok(calls.every(([, , on]) => on === "vps"));

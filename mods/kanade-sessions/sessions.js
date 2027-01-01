@@ -210,9 +210,67 @@ export function foldersOf(space, all, own) {
   return folders.size ? [...folders].sort() : [space.folder === "/" ? "/" : "~"];
 }
 
+/* ---------- the panel's scope ---------- */
+
+/** The shared key holding the panel's choice. @type {string} */
+export const SCOPE_KEY = "kanade.sessions.scope";
+/** The scopes of the Sessions panel, in panel order. `space` is the default here (Kumi defaults to `repository`). @type {readonly string[]} */
+export const SCOPES = ["space", "repository", "all"];
+/** @type {[string, string][]} */
+export const SCOPE_LABELS = [["space", "Space"], ["repository", "Repository"], ["all", "All"]];
+/** The scope a stored or missing value asks for: `space` unless it names one. @param {unknown} value @returns {string} */
+export function scopeOf(value) { return /** @type {readonly string[]} */ (SCOPES).includes(/** @type {string} */ (value)) ? /** @type {string} */ (value) : "space"; }
+/** Structural, never a joined string: `["/a,b", "/c"]` and `["/a", "b,/c"]` join the same way. Null counts as no folders. @param {string[] | null | undefined} a @param {string[] | null | undefined} b */
+export function sameFolders(a, b) {
+  const x = a ?? [], y = b ?? [];
+  return x.length === y.length && x.every((f, i) => f === y[i]);
+}
+/** The key a repository top is kept under: one per machine, so the same folder there and here is two answers. @param {string | null} on @param {string} folder */
+export const topKey = (on, folder) => `${on ?? ""}\0${folder}`;
+/** The top kept for a folder on a machine, or undefined when none was kept. `tops` a Map by topKey, or a plain record by folder (local). @param {Map<string, string> | Record<string, unknown>} tops @param {string | null} on @param {string} folder @returns {string | undefined} */
+const topKept = (tops, on, folder) => /** @type {string | undefined} */ (tops instanceof Map ? (tops.has(topKey(on, folder)) ? tops.get(topKey(on, folder)) : tops.get(folder)) : (topKey(on, folder) in tops ? tops[topKey(on, folder)] : tops[folder]));
+/** Whether a top is kept for a folder, sure or not ("" included). @param {Map<string, string> | Record<string, unknown>} tops @param {string | null} on @param {string} folder */
+const topKnown = (tops, on, folder) => tops instanceof Map ? tops.has(topKey(on, folder)) || tops.has(folder) : topKey(on, folder) in tops || folder in tops;
+/**
+ * The folders a scope lists within: null for every session (`all`); the space's folders alone for `space`, whatever tops git has since answered; them and their repos' tops for `repository`. A kept top of a folder not shown is never looked up, so a stale answer cannot widen another space.
+ * @param {string} scope @param {string[] | null} folders the space's folders @param {Map<string, string> | Record<string, unknown>} tops @param {string | null} [on]
+ * @returns {string[] | null}
+ */
+export function scopedRoots(scope, folders, tops, on = null) {
+  const what = scopeOf(scope);
+  if (what === "all") return null;
+  const list = folders ?? [];
+  if (what === "space") return [...list];
+  return [...new Set(list.flatMap(f => [f, topKept(tops, on, f) || f]))];
+}
+/**
+ * Folders whose repo top is neither kept nor being asked, marked pending here so two spaces sharing a folder ask once. Pending is apart from the answers, so an in-flight folder never reads as resolved.
+ * @param {Map<string, string> | Record<string, unknown>} tops @param {Set<string>} pending @param {string[]} folders @param {string | null} [on] @returns {string[]}
+ */
+export function unaskedTops(tops, pending, folders, on = null) {
+  const asked = (folders ?? []).filter(f => !topKnown(tops, on, f) && !pending.has(topKey(on, f)));
+  for (const f of asked) pending.add(topKey(on, f));
+  return asked;
+}
+/**
+ * Asks `lookup` (a topOf, in the page) for each folder in turn and keeps only its own answer, however the shown space has moved since; `onSettled` then rescopes what is current. "" (sure: no repository) is kept as ""; an answer that cannot be had (undefined, or a failed lookup) keeps the folder alone, so an unanswered folder is not asked again in a retry loop by this page.
+ * @param {Map<string, string> | Record<string, unknown>} tops @param {Set<string>} pending @param {string[]} asked @param {(folder: string, on: string | null) => Promise<string | undefined>} lookup @param {(() => void) | null} onSettled @param {string | null} [on]
+ * @returns {Promise<void>}
+ */
+export async function settleTops(tops, pending, asked, lookup, onSettled, on = null) {
+  for (const f of asked) {
+    /** @type {string | undefined} */ let top;
+    try { top = await lookup(f, on); } catch { top = undefined; }
+    const kept = typeof top === "string" ? top : f;
+    if (tops instanceof Map) tops.set(topKey(on, f), kept); else tops[topKey(on, f)] = kept;
+    pending.delete(topKey(on, f));
+    onSettled?.();
+  }
+}
+
 /**
  * The sessions started in these folders or below them, the newest first.
- * @param {{ on?: string | null, folders: string[], most?: number }} o `on`: a space's `machine`. `folders`: absolute; "~" or "" for the home
+ * @param {{ on?: string | null, folders: string[] | null, most?: number }} o `on`: a space's `machine`. `folders`: absolute; "~" or "" for the home; null for every folder (the panel's `all`)
  * @returns {Promise<{ sessions: Session[], more: boolean }>} `more`: there are older ones
  */
 export async function listSessions({ on = null, folders, most = MOST }) {
@@ -231,8 +289,8 @@ export async function listSessions({ on = null, folders, most = MOST }) {
     for (const f of part) heads.set(f.path, { size: f.size, ...parseHead(said.get(f.path) ?? []) });
   });
 
-  const all = [...new Set(folders.map(f => (/^~?$/.test(f) ? homes.home : f).replace(/(.)\/+$/, "$1")))];
-  const mine = files.filter(f => { const head = heads.get(f.path); return head?.cwd && !head.hidden && within(head.cwd, all, homes.home); });
+  const all = folders === null ? null : [...new Set(folders.map(f => (/^~?$/.test(f) ? homes.home : f).replace(/(.)\/+$/, "$1")))];
+  const mine = files.filter(f => { const head = heads.get(f.path); return head?.cwd && !head.hidden && (all === null || within(head.cwd, all, homes.home)); });
   /** @type {Session[]} */ const sessions = [];
   // Some turn out to be empty: the next ones take their place.
   let from = 0;

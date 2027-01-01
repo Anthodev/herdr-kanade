@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- feat(sessions): add space, repository and all session scopes
 - fix(notifications): preserve attention alerts and suppress premature completions
 - fix(agents): preserve active descendants and consistent activity history
 - fix(subagents): secure transcript discovery and targeted stop requests
