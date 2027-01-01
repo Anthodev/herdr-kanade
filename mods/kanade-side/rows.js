@@ -17,6 +17,7 @@ import { since } from "./time.js";
 const HOUR = { h: 32, top: 9 };
 /** Between two details. */
 const GAP = " ";
+const IDLE = { find: "Find", show: "Show", hide: "Hide" };
 
 /** @param {number} n @param {string} one */
 export const some = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -60,15 +61,17 @@ function hourOf({ key, lv, gap, tab, gone, guides }) {
 }
 
 /** @param {Row} row @param {Column} view @returns {import("./row.js").RowSpec} */
-function ofSpace({ key, space, open, folds }, view) {
+function ofSpace({ key, space, open, folds, idle }, view) {
   if (!space) throw new Error(key);
   const { rail } = view, name = spaceName(space), where = whereNow(space.folder, space.machine, space.branch), beside = option("branch") === "beside", running = space.tabs.flatMap(tab => tab.shell ? [`${tab.shell.program.name} running`] : []);
+  const count = idle && some(idle.count, "idle agent");
+  const badge = !rail && idle ? { icon: "bot", count: idle.count, name: `${IDLE[idle.action]} ${count}`, act: (/** @type {import("gpui-kit").Context} */ cx) => view.idleTabs(space.id, cx) } : undefined;
   return {
     key, name, icon: view.iconOf(space.id), head: space.active, quietDetail: true, dimDetail: true, softFront: space.active, ink: space.active ? "front" : "rest", detail: beside && where ? textOf(where, hide) : "", say: beside && where ? line([name, said(where)]) : undefined, open,
-    title: rail ? line([name, ...running]) : line([name, folder(space.folder, space.name), said(where)]),
+    badge, title: rail ? line([name, count, ...running]) : line([name, folder(space.folder, space.name), said(where)]),
     act: cx => view.showSpace(space, cx), unfold: folds ? cx => view.fold(key, !open, cx) : undefined, menu: () => spaceMenu(view, space.id),
     acts: rail ? [] : [{ id: "new", icon: "plus", name: "New terminal or agent here", act: cx => view.openNewFor(space.id, cx, key) }, { id: "more", icon: "ellipsis", name: "More", act: cx => view.list.menu(cx, key) }],
-    edit: view.editOf(key, space, name), keys: { f2: cx => view.rename(key, cx), n: cx => view.openNewFor(space.id, cx, key, true) }, ...view.dragOf("space", space.id, space.machine ?? ""),
+    edit: view.editOf(key, space, name), keys: { ...(badge && { i: badge.act }), f2: cx => view.rename(key, cx), n: cx => view.openNewFor(space.id, cx, key, true) }, ...view.dragOf("space", space.id, space.machine ?? ""),
   };
 }
 

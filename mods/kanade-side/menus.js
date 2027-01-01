@@ -66,10 +66,12 @@ export function spaceMenu(view, id) {
   return { label: found ? spaceName(found) : "Space", rows: m => {
     const space = view.spaceAt(id), now = view.iconOf(id);
     if (!space) return [];
+    const row = view.list.item(`s-${id}`), badge = row && "badge" in row && row.badge;
     const { rail } = view, choose = (/** @type {import("gpui-kit").Context} */ cx) => view.icons.open(cx, id);
     return [
       ...(rail ? space.tabs.map(tab => /** @type {Item} */ ({ key: `t-${tab.id}`, icon: tab.lead?.program ?? "puzzle", name: tabName(tab), state: tab.all, act: m.go(cx => view.showTab(tab, cx)) })) : []),
       { key: "new", gap: rail ? 8 : 0, icon: "plus", name: "New terminal or agent here…", act: cx => view.openNewFor(id, cx, `s-${id}`) },
+      ...(badge ? [{ key: "idle", icon: badge.icon, name: badge.name, detail: "I", act: m.go(badge.act) }] : []),
       // Folded, there is no room to write in.
       !rail && { key: "rename", icon: "pen-line", name: "Rename", detail: "F2", act: m.go(cx => view.rename(`s-${id}`, cx)) },
       { key: "icon", icon: now, name: "Icon…", act: choose, keys: { right: choose } },

@@ -10,14 +10,15 @@ export const MOST = 3;
 /** Let the spaces in that weren't there: one was asked for. */
 export const ANY = "spaces";
 
+/** Idle panes and the distinct tabs to visit in order. @typedef {{ count: number, keys: string[], action: "show" | "hide" | "find" }} Idle */
 /**
  * `scope`: the rows it stands under. `hidden`: sub-agents its mark speaks for. `rest`: how many “more”. `gone`: what it was about
  * isn't there any more, and only its place is kept. `guides`: the tree lines of `guided`, by level.
  * @typedef {{ key: string, kind: "space" | "tab" | "hour" | "helper" | "more" | "shell" | "machine", lv: 0 | 1 | 2 | 3, scope: string[], state: import("./bar.js").State | null, gap?: number, front?: boolean, open?: boolean, folds?: boolean, gone?: boolean, guides?: { elbow?: { at: number, last: boolean }, through?: number[] },
- *   space?: import("./model.js").Space, tab?: import("./model.js").Tab, helper?: import("./model.js").Helper, machine?: string, layout?: string, hidden?: number, rest?: number }} Row
+ *   space?: import("./model.js").Space, tab?: import("./model.js").Tab, helper?: import("./model.js").Helper, machine?: string, layout?: string, hidden?: number, rest?: number, idle?: Idle }} Row
  */
 /**
- * @typedef {{ rail: boolean, tabs: string, helpers: string, open: Record<string, boolean>, held?: ReadonlyMap<string, Row> | null, free?: ReadonlySet<string> }} Look
+ * @typedef {{ rail: boolean, tabs: string, helpers: string, open: Record<string, boolean>, showIdle?: ReadonlySet<string>, held?: ReadonlyMap<string, Row> | null, free?: ReadonlySet<string> }} Look
  * `open`: what was unfolded or folded by hand, by row; `tabs`, `helpers`: the options
  */
 
@@ -33,14 +34,26 @@ function levels(seen, all, lv) {
 const busy = (/** @type {import("./model.js").Helper[]} */ list) => list.filter(h => worst([h.status]));
 
 /** @param {import("./model.js").Space} space @param {number} lv @param {Look} look @param {Row[]} out */
-function tabRows(space, lv, { tabs, helpers, open, held = null, free = new Set() }, out) {
+function tabRows(space, lv, { rail, tabs, helpers, open, showIdle, held = null, free = new Set() }, out) {
+  /** @type {Idle} */ const idle = { count: 0, keys: [], action: "find" };
+  const reveal = showIdle?.has(space.id);
   const at = `s-${space.id}`, loose = !held || !held.has(at) || free.has(at), all = open[at] ?? (tabs === "every" || space.active);
   const quiet = helpers === "folded" || (helpers === "current" && !space.active);
   for (const tab of space.tabs) {
-    const key = `t-${tab.id}`, front = space.active && tab.active;
-    if (loose ? !(all || tab.all || front || tab.shell) : !held.has(key)) continue;
+    const key = `t-${tab.id}`, front = space.active && tab.active, visible = all || tab.all || front || tab.shell;
+    // Count panes, but visit each tab only once. The lead is already a member; helpers never are.
+    const count = tab.members.reduce((n, pane) => n + Number(pane.status === "idle"), 0);
+    const reset = loose || (count && free.has(`idle:${key}`));
+    const shown = reset ? visible || (reveal && count) : held.has(key);
+    if (count) {
+      idle.count += count;
+      idle.keys.push(key);
+      if (!shown) idle.action = "show";
+      else if (!visible && reveal && idle.action !== "show") idle.action = "hide";
+    }
+    if (rail || !shown) continue;
     // Those with a state show by themselves. Open — by itself or by hand — shows the sub-agents it has seen and, for an agent, one last hour before them; closed, neither.
-    const fresh = loose || free.has(key), chosen = open[key] ?? (quiet ? false : undefined), live = busy(tab.helpers), agent = Boolean(tab.lead?.status);
+    const fresh = loose || !held.has(key) || free.has(key), chosen = open[key] ?? (quiet ? false : undefined), live = busy(tab.helpers), agent = Boolean(tab.lead?.status);
     const seen = !fresh ? tab.helpers.filter(h => held.has(`h-${h.id}`)) : chosen === false ? [] : chosen ? tab.helpers : open[`${key}-all`] ? live : few(live);
     const unfolded = (!fresh && agent && held.has(`${key}-h`)) || (chosen ?? seen.length > 0);
     const hidden = live.filter(h => !seen.includes(h)), more = fresh ? chosen !== false && hidden.length > 0 : held.has(`${key}-m`), folded = more ? [] : hidden;
@@ -54,6 +67,7 @@ function tabRows(space, lv, { tabs, helpers, open, held = null, free = new Set()
     // A hidden shell where a program runs isn't forgotten; one at rest says nothing.
     if (tab.shell && (fresh || held.has(`k-${tab.id}`))) out.push({ key: `k-${tab.id}`, kind: "shell", lv: deep, scope, space, tab, state: null });
   }
+  return idle.count ? idle : undefined;
 }
 
 /** @param {import("./model.js").World} world @param {Look} look @returns {Row[]} */
@@ -63,10 +77,10 @@ export function treeOf(world, look) {
   const add = (/** @type {import("./model.js").Space} */ space, /** @type {number} */ lv, /** @type {string[]} */ scope) => {
     const key = `s-${space.id}`, from = out.length;
     if (!there(key, scope[0])) return;
-    if (!rail) tabRows(space, lv + 1, look, out);
+    const idle = tabRows(space, lv + 1, look, out);
     const shown = new Set(out.slice(from).filter(row => row.kind === "tab").map(row => row.tab)), hidden = space.tabs.filter(tab => !shown.has(tab));
     // What a space hides outranks it; with nothing hiding, the active space itself stands as the current choice — a quiet accent mark and icon, its tab keeping the plate.
-    out.splice(from, 0, { key, kind: "space", lv: /** @type {Row["lv"]} */ (lv), scope, space, state: worst(hidden.map(tab => tab.all)) ?? (space.active ? "chosen" : null), front: space.active && (rail || !out.slice(from).some(row => row.front)), folds: !rail, open: (free.has(key) ? null : held?.get(key)?.open) ?? open[key] ?? (tabs === "every" || space.active) });
+    out.splice(from, 0, { key, kind: "space", lv: /** @type {Row["lv"]} */ (lv), scope, space, idle, state: worst(hidden.map(tab => tab.all)) ?? (space.active ? "chosen" : null), front: space.active && (rail || !out.slice(from).some(row => row.front)), folds: !rail, open: (free.has(key) ? null : held?.get(key)?.open) ?? open[key] ?? (tabs === "every" || space.active) });
     if (scope.length) for (const row of out.slice(from + 1)) row.scope = [...scope, ...row.scope];
   };
   for (const space of world.spaces) if (!space.machine) add(space, 0, []);
@@ -120,11 +134,13 @@ export function guided(rows) {
  * @param {Row[]} held @param {Row[]} built with the same keys in `look.held` @param {{ free: ReadonlySet<string>, dropped: ReadonlySet<string> }} o @returns {Row[]}
  */
 export function steady(held, built, { free, dropped }) {
-  const now = new Map(built.map(row => [row.key, row])), left = (/** @type {string} */ key) => free.has(key) || dropped.has(key);
+  const now = new Map(built.map(row => [row.key, row]));
+  const removed = (/** @type {string} */ key) => dropped.has(key) || (free.has(`idle:${key}`) && !now.has(key));
+  const left = (/** @type {string} */ key) => free.has(key) || removed(key);
   const out = held.flatMap(was => {
     const row = now.get(was.key);
     if (row) return [row];
-    return dropped.has(was.key) || was.scope.some(left) ? [] : [{ ...was, state: null, front: false, folds: false, hidden: 0, gone: true }];
+    return removed(was.key) || was.scope.some(left) ? [] : [{ ...was, state: null, front: false, folds: false, hidden: 0, gone: true }];
   });
   const have = new Set(out.map(row => row.key));
   built.forEach((row, i) => {

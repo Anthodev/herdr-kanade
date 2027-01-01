@@ -50,6 +50,7 @@ export class Column {
     this.nav = new Nav(cx, () => [this.go, this.list, this.foot], { floats, fields, width: 272, first: e => e.keystroke === "up" && this.above() });
     this.agents = new Agents(() => floats.call(() => {}));
     /** What was unfolded or folded by hand, by row: of the foot too. @type {Record<string, boolean>} */ this.open = this.folds();
+    /** Idle-only disclosures never change the saved space folds. @type {Set<string>} */ this.showIdle = new Set();
     this.rail = false;
     /** @type {World} */ this.world = { spaces: [], machines: [] };
     /** What was last drawn. @type {Row[]} */ this.rows = [];
@@ -147,7 +148,9 @@ export class Column {
     this.waits = this.waits.filter(wait => now < wait.until);
     const seen = this.waits.filter(wait => wait.seen(world)), free = new Set([...this.free, ...seen.map(wait => wait.key)]), { held, dropped } = this;
     this.waits = this.waits.filter(wait => !seen.includes(wait)); this.free.clear();
-    const built = treeOf(world, { rail, tabs, helpers, open, held: held && new Map(held.map(row => [row.key, row])), free });
+    const built = treeOf(world, { rail, tabs, helpers, open, showIdle: this.showIdle, held: held && new Map(held.map(row => [row.key, row])), free });
+    // Once there is nothing left to fold back, the next idle agent starts hidden again.
+    if (this.showIdle.size) this.showIdle = new Set(built.flatMap(row => row.space && row.idle?.action === "hide" ? [row.space.id] : []));
     const rows = held && !this.order ? steady(held, built, { free, dropped }) : built;
     if (held) this.held = rows;
     return spaced(rows, rail);
@@ -260,12 +263,29 @@ export class Column {
 
   /** Folds or unfolds a row: at once, wherever the pointer is. `on` null: as if it had never been touched. `of`: the row it changes, when it is another. @param {string} key @param {boolean | null} on @param {Context} cx @param {string} [of] */
   fold(key, on, cx, of = key) {
+    if (key.startsWith("s-")) this.showIdle.delete(key.slice(2));
     if (on === null) delete this.open[key]; else this.open[key] = on;
     if (!on) delete this.open[`${key}-all`];
     this.free.add(of);
     // Spaces and machines stay as they were left; a tab's sub-agents come and go.
     const kept = Object.entries(this.open).filter(([key]) => /^[sm]-/.test(key)).slice(-200);
     try { localStorage.setItem(FOLDS, JSON.stringify(Object.fromEntries(kept))); } catch { /* Only until the next start. */ }
+    cx.notify();
+  }
+
+  /** Already in the tree? Move the ring from tab to tab, never select one for the person.
+   * @param {string} id @param {Context} cx */
+  idleTabs(id, cx) {
+    const key = `s-${id}`, idle = this.rows.find(row => row.key === key && !row.gone)?.idle;
+    if (this.rail || !idle) return;
+    if (idle.action === "find") {
+      const current = idle.keys.indexOf(this.nav.cursor?.key ?? "");
+      this.nav.focus(idle.keys[(current + 1) % idle.keys.length]);
+    } else {
+      if (idle.action === "show") this.showIdle.add(id); else this.showIdle.delete(id);
+      // Only these tabs may come or go. A change to a sibling still waits for the pointer to leave.
+      for (const tab of idle.keys) this.free.add(`idle:${tab}`);
+    }
     cx.notify();
   }
 

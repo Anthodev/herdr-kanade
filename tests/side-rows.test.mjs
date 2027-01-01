@@ -76,6 +76,7 @@ test("only the folders that can be seen are looked at, and not at each drawing",
 function agentColumn(t, options = {}) {
   const cx = makeCx(), column = new Column(cx), first = tab("a", "/w/lab"), next = tab("b", "/w/next", "main");
   first.lead.status = next.lead.status = "idle"; next.active = false;
+  first.members = [first.lead]; next.members = [next.lead];
   const s = space("/w/space", { tabs: [first, next] }), looks = [];
   h.options = options;
   t.after(() => { h.options = {}; });
@@ -406,6 +407,64 @@ test("open on the tab row is its hour drawn: by itself, by hand, folded, and nev
   assert.deepEqual([rows.map(row => row.key), hours(rows)], [["s-s1", "t-t1", "h-h1"], []]);
 });
 
+test("the idle badge, I and the menu toggle just idle tabs, without selecting or changing a saved fold", t => {
+  const { cx, column, draw, first, next, s } = agentColumn(t, { motion: false });
+  s.active = false;
+  s.tabs.unshift(tab("plain", "/w"));
+  first.members.push({ status: "idle" });
+  column.open["s-s"] = false;
+  const header = () => column.list.item("s-s"), keys = () => column.rows.map(r => r.key);
+  const runs = h.runs.length;
+  draw().on.on_hover(true, cx);
+  draw();
+  const badge = header().badge, menu = header().menu(), idle = () => menuRows(menu).find(r => r?.key === "idle");
+  assert.deepEqual([badge.icon, badge.count, badge.name, idle().detail, keys()], ["bot", 3, "Show 3 idle agents", "I", ["s-s"]]);
+  badge.act(cx);
+  draw();
+  assert.deepEqual(keys(), ["s-s", "t-a", "t-b"]);
+  assert.deepEqual([header().open, idle().name], [false, "Hide 3 idle agents"]);
+  idle().act(cx);
+  draw();
+  assert.deepEqual(keys(), ["s-s"]);
+  column.nav.focus("s-s");
+  assert.ok(column.nav.key({ keystroke: "i" }, cx));
+  draw();
+  assert.deepEqual(keys(), ["s-s", "t-a", "t-b"]);
+  assert.equal(column.open["s-s"], false);
+  assert.equal(h.runs.length, runs);
+  header().unfold(cx); draw();
+  assert.deepEqual(keys(), ["s-s", "t-plain", "t-a", "t-b"]);
+  header().unfold(cx); draw();
+  assert.deepEqual(keys(), ["s-s"], "the chevron folds the entire space again");
+  first.members = []; next.members = [];
+  draw();
+  assert.deepEqual([header().badge, header().keys.i, idle()], [undefined, undefined, undefined]);
+  badge.act(cx); draw();
+  assert.deepEqual(keys(), ["s-s"], "stale button after idle agents disappeared");
+});
+
+test("in an open space the badge cycles the visible idle tabs without switching tabs; rail keeps its menu", t => {
+  const { cx, column, draw, s, first } = agentColumn(t, { motion: false });
+  s.tabs.splice(1, 0, tab("plain", "/w"));
+  first.members.push({ status: "idle" });
+  const runs = h.runs.length, header = () => column.list.item("s-s");
+  draw();
+  assert.equal(header().badge.name, "Find 3 idle agents");
+  for (const expected of ["t-a", "t-b", "t-a"]) {
+    header().badge.act(cx); draw();
+    assert.equal(column.ring, expected);
+  }
+  s.active = false; h.options = { tabs: "every" };
+  draw();
+  menuRows(header().menu()).find(r => r?.key === "idle").act(cx); draw();
+  assert.equal(column.ring, "t-b");
+  assert.equal(h.runs.length, runs);
+  column.nav.width = 56;
+  draw();
+  assert.deepEqual([header().badge, header().keys.i, header().title], [undefined, undefined, "app, 3 idle agents"]);
+  assert.deepEqual(menuRows(header().menu()).filter(r => r && r.key.startsWith("t-")).map(r => r.key), ["t-a", "t-plain", "t-b"]);
+});
+
 test("a space's + and N open its dedicated creation menu, unlike …; for that space even inactive, re-read when pressed", () => {
   h.options = {};
   const cx = {}, opened = [], created = [], made = [], spacesMade = [], looked = [], askedFor = [];
@@ -413,7 +472,7 @@ test("a space's + and N open its dedicated creation menu, unlike …; for that s
   const inactive = space("/w/inactive", { id: "s2", name: "far", machine: "vps", active: false }), other = space("/w/other", { id: "s3", name: "near", machine: null, active: true });
   const v = {
     rail: false, fold: () => {}, iconOf: () => "house", editOf: () => null, dragOf: () => ({}), rename: () => {}, closeSpace: () => {},
-    list: { menu: (c, key, byKeys) => opened.push([c, key, byKeys]) }, arms: { drop: () => {}, is: () => false }, icons: { open: () => {} },
+    list: { item: () => null, menu: (c, key, byKeys) => opened.push([c, key, byKeys]) }, arms: { drop: () => {}, is: () => false }, icons: { open: () => {} },
     openNewFor: (id, c, key, byKeys) => created.push([id, c, key, byKeys]),
     agents: { look: m => looked.push(m), of: m => { askedFor.push(m); return { list: [pi, old], failed: false }; } },
     world: { spaces: [inactive, other], machines: [] }, spaceAt: id => v.world.spaces.find(s => s.id === id) ?? null,

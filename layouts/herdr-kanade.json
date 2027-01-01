@@ -145,7 +145,7 @@
           "label": "Current space"
         }
       ],
-      "description": "Elsewhere, only the tabs where something happens."
+      "description": "Other spaces show activity. Click the count to see idle agents."
     },
     "helpers": {
       "kind": "choice",

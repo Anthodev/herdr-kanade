@@ -6,7 +6,7 @@ const { ANY, agentOrder, spaced, steady, treeOf } = await import("../mods/kanade
 const { worst } = await import("../lib/bar.js");
 
 const helper = (id, status = "working", parent = null) => ({ id, parent, address: id, kid: null, name: id, type: null, program: null, status, since: null, cwd: null });
-const tab = (id, own = null, { helpers = [], active = false, shell = null, agent = own !== null } = {}) => ({ id, space: "", label: id, named: true, active, members: [{ address: `t-${id}` }], lead: { status: own ?? (agent ? "idle" : null) }, own, all: worst([own, ...helpers.map(h => h.status)]), helpers, shell });
+const tab = (id, own = null, { helpers = [], active = false, shell = null, agent = own !== null } = {}) => ({ id, space: "", label: id, named: true, active, members: [{ address: `t-${id}`, status: own ?? (agent ? "idle" : null) }], lead: { status: own ?? (agent ? "idle" : null) }, own, all: worst([own, ...helpers.map(h => h.status)]), helpers, shell });
 const space = (id, tabs, more = {}) => ({ id, name: id, named: true, machine: null, branch: null, folder: "", active: false, tabs, ...more });
 const look = (more = {}) => ({ rail: false, tabs: "current", helpers: "everywhere", open: {}, ...more });
 const keys = rows => rows.map(row => row.key), at = (rows, key) => rows.find(row => row.key === key);
@@ -21,6 +21,69 @@ test("the current space shows its tabs, another only those where something happe
   assert.deepEqual(keys(treeOf(two("working"), look())), ["s-a", "t-a1", "t-a2", "s-b", "t-b2"]);
   assert.deepEqual(keys(treeOf(two(), look({ tabs: "every" }))), ["s-a", "t-a1", "t-a2", "s-b", "t-b1", "t-b2"]);
   assert.deepEqual(keys(treeOf(two(), look({ open: { "s-a": false, "s-b": true } }))), ["s-a", "t-a1", "s-b", "t-b1", "t-b2"], "by hand; the current tab stays");
+});
+test("idle panes are counted once, not terminals, helpers, busy agents or programs with no status", () => {
+  const split = tab("b2", null, { agent: true, helpers: [helper("kid", "idle")] });
+  split.members.push({ status: "idle" }, { status: null, program: { agent: true } });
+  const busy = tab("b3", "working");
+  busy.members.push({ status: "idle" });
+  const rest = world([space("a", [tab("a1", null, { active: true, agent: true })], { active: true }),
+    space("b", [tab("b1", null, { active: true }), split, busy, tab("b4", "done"), tab("b5", "blocked")])]);
+  const rows = treeOf(rest, look());
+  assert.deepEqual(keys(rows), ["s-a", "t-a1", "s-b", "t-b3", "t-b4", "t-b5"]);
+  assert.deepEqual(at(rows, "s-a").idle, { count: 1, keys: ["t-a1"], action: "find" });
+  assert.deepEqual(at(rows, "s-b").idle, { count: 3, keys: ["t-b2", "t-b3"], action: "show" });
+  assert.equal(at(treeOf(two("working", { helpers: [helper("kid", "idle")] }), look()), "s-b").idle, undefined);
+  const open = { "s-b": false }, expanded = treeOf(rest, look({ open, showIdle: new Set(["b"]) }));
+  assert.deepEqual(keys(expanded), ["s-a", "t-a1", "s-b", "t-b2", "t-b3", "t-b4", "t-b5"]);
+  assert.deepEqual([at(expanded, "s-b").open, at(expanded, "s-b").idle.action, at(expanded, "t-b2").state], [false, "hide", null]);
+  assert.deepEqual(keys(treeOf(rest, look({ open }))), keys(rows));
+  for (const o of [{ open: { "s-b": true } }, { tabs: "every" }]) {
+    const all = treeOf(rest, look(o));
+    assert.deepEqual(keys(all).slice(3), ["t-b1", "t-b2", "t-b3", "t-b4", "t-b5"]);
+    assert.equal(at(all, "s-b").idle.action, "find");
+  }
+  // Their sub-agents still follow the helpers option and a fold of the tab itself.
+  const busyRest = world([space("a", [tab("a1", null, { active: true })], { active: true }), space("b", [tab("b2", null, { agent: true, helpers: [helper("h1", "blocked")] })])]);
+  for (const o of [{ helpers: "folded" }, { helpers: "current" }, { open: { "t-b2": false } }]) {
+    const shown = treeOf(busyRest, look(o));
+    assert.deepEqual([keys(shown).includes("t-b2"), shown.some(row => row.kind === "helper"), at(shown, "t-b2").hidden, at(shown, "t-b2").state], [true, false, 1, "blocked"], "the tab stays, what it holds is folded, and the waiting still rises");
+  }
+  // The rail draws no tabs at all, and a folded machine says nothing for a resting agent.
+  const rail = treeOf(rest, look({ rail: true })); assert.deepEqual([keys(rail), at(rail, "s-b").state], [["s-a", "s-b"], "blocked"]);
+  const far = world([space("a", [tab("a1", null, { active: true })], { active: true }), space("x", [tab("x1", null, { agent: true }), tab("x2")], { machine: "box" })], [{ name: "box", layout: "ready" }]);
+  assert.deepEqual([keys(treeOf(far, look())), at(treeOf(far, look()), "m-box").state], [["s-a", "t-a1", "m-box"], null]);
+  const remote = treeOf(far, look({ open: { "m-box": true } }));
+  assert.deepEqual(keys(remote), ["s-a", "t-a1", "m-box", "s-x"]);
+  assert.equal(at(remote, "s-x").idle.count, 1);
+  assert.deepEqual(keys(treeOf(far, look({ open: { "m-box": true }, showIdle: new Set(["x"]) }))), [...keys(remote), "t-x1"]);
+});
+test("under the pointer a resting agent waits to appear, stays when it closes, and a fold there answers at once", () => {
+  const atRest = agent => world([space("a", [tab("a1", null, { active: true })], { active: true }), space("b", [tab("b1", null, { active: true }), tab("b2", null, { agent })])]);
+  const rows = treeOf(atRest(false), look());
+  assert.deepEqual(keys(rows), ["s-a", "t-a1", "s-b"], "no agent yet: nothing to show");
+  assert.deepEqual(keys(held(rows, atRest(true))), keys(rows), "opened under the pointer: it waits like any other row");
+  assert.deepEqual(keys(treeOf(atRest(true), look())), keys(rows), "stays folded once the pointer leaves");
+  const showIdle = new Set(["b"]), free = new Set(["idle:t-b2"]);
+  const shown = held(rows, atRest(true), { showIdle, free });
+  assert.deepEqual(keys(shown), [...keys(rows), "t-b2"]);
+  const swapped = atRest(false);
+  swapped.spaces[1].tabs = [tab("b1", null, { agent: true }), tab("b2", "working")];
+  const waiting = held(shown, swapped, { showIdle });
+  assert.equal(at(waiting, "s-b").idle.action, "show", "the new idle tab is still hidden under the pointer");
+  assert.ok(keys(held(waiting, swapped, { showIdle, free: new Set(["idle:t-b1"]) })).includes("t-b1"));
+  const change = atRest(true);
+  change.spaces[1].tabs.push(tab("new", "blocked"));
+  const targeted = held(rows, change, { showIdle, free, open: { "t-b2": true } });
+  assert.deepEqual(keys(targeted), [...keys(shown), "t-b2-h"], "only the requested tab and its hour appear");
+  assert.equal(at(targeted, "s-b").state, "blocked", "a sibling's new activity stays on the space");
+  assert.deepEqual(keys(held(targeted, change, { free })), keys(rows), "folding removes the hour too");
+  assert.deepEqual(keys(held(shown, atRest(true), { free })), keys(rows), "hidden at once");
+  const changes = held(shown, atRest(false), { showIdle });
+  assert.deepEqual(keys(changes), keys(shown), "closed under the pointer: its row stays");
+  assert.equal(at(changes, "s-b").idle, undefined);
+  const active = treeOf(two("working"), look());
+  assert.deepEqual(keys(held(active, atRest(true))), keys(active), "a working agent that rests stays under the pointer");
 });
 test("a space says what it hides, never what is seen just below", () => {
   assert.equal(at(treeOf(two("blocked"), look()), "s-b").state, null);
@@ -202,7 +265,7 @@ test("the agents are gone through in the order they are shown", () => {
   const w = world([space("x", [tab("x1")], { machine: "box" }), space("a", [tab("a1"), tab("a2")])]); assert.deepEqual(agentOrder(w, ["t-x1", "t-a2", "t-a1"]), ["t-a1", "t-a2", "t-x1"]); assert.deepEqual(agentOrder(w, ["t-a2"]), ["t-a2"]);
 });
 test("a storm of changes under the pointer never moves a row", () => {
-  let seed = 7; const dice = n => (seed = seed * 16807 % 2147483647) % n, states = [null, "working", "blocked", "done"];
+  let seed = 7; const dice = n => { seed = seed * 16807 % 2147483647; return seed % n; }, states = [null, "working", "blocked", "done"];
   const random = () => world(Array.from({ length: 1 + dice(6) }, (_, s) => space(`s${s}`, Array.from({ length: 1 + dice(5) }, (_, t) => tab(`s${s}t${t}`, states[dice(4)], { active: t === 0, helpers: Array.from({ length: dice(6) }, (_, h) => helper(`s${s}t${t}h${h}`, states[dice(4)] ?? "idle")), shell: dice(5) ? null : { address: "q", program: {}, since: null } })), { active: s === dice(3), machine: s > 3 ? "box" : null })));
   for (let run = 0; run < 60; run++) {
     const first = spaced(treeOf(random(), look()), false); let rows = first;

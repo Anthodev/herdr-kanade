@@ -5,6 +5,8 @@ import { byId, host, makeCx, texts, tree } from "./lib-stubs.mjs";
 import { mix } from "../lib/color.js";
 const { midName, row } = await import("../lib/row.js");
 const { MS } = await import("../lib/motion.js");
+const { sizesOf } = await import("../lib/sizes.js");
+const { textWidth } = await import("../lib/text.js");
 const CROSS_OUT = { duration: MS.cross, delay: 0, easing: "ease-out" }, CROSS_IN = { duration: MS.cross, delay: MS.crossDelay, easing: "ease-out" };
 
 const at = (el, id, o = {}) => row(el, { id, width: 320, ...o });
@@ -512,6 +514,87 @@ test("a dimDetail row with hover actions: the brighter detail stands before the 
   assert.equal(flowOf(crowded, "trial").set.min_w, 36, "and the room kept at rest is the same either way");
   const plain = dimAt({ key: "x", name: "app", detail: "trial", icon: "house", act() {}, acts }, { paint: REAL });
   assert.ok(!texts(byId(plain, "x/b")).includes("trial"), "without dimDetail, the actions still take the detail's place wholly");
+});
+
+const SPACE = {
+  key: "x", name: "app", detail: "trial", dimDetail: true, icon: "house", unfold() {},
+  acts: [{ id: "new", icon: "plus", name: "New terminal here", act() {} }, { id: "more", icon: "ellipsis", name: "More", act() {} }],
+  badge: { icon: "bot", count: 12, name: "Show 12 agents", act() {} },
+};
+
+test("a space badge precedes the right-aligned branch and stays put when + and … replace it", () => {
+  for (const density of ["normal", "compact"]) for (const active of [false, true]) for (const open of [false, true]) {
+    const s = sizesOf(density), opts = { s, width: 272 };
+    const spec = { ...SPACE, detail: "develop", head: active, softFront: active, open };
+    const el = dimAt(spec, opts), plain = dimAt({ ...spec, badge: undefined }, opts);
+    const branchBox = row => byId(row, "x/a").kids.find(k => texts(k).includes(spec.detail));
+    const badge = byId(el, "x/badge"), base = byId(el, "x/a"), offer = byId(el, "x/b");
+    assert.ok(el.kids.includes(badge), "outside both hover layers");
+    assert.equal(badge.set.opacity, undefined); assert.equal(badge.hovered.set.opacity, undefined);
+    assert.deepEqual(texts(badge), ["12"]);
+    assert.ok(svgsOf(badge)[0].path.endsWith("/bot.svg"));
+    assert.equal(svgsOf(badge)[0].set.text_color, PAINT.muted);
+    assert.equal(nameOf(badge, "12").set.text_color, PAINT.muted);
+    assert.equal(branchBox(el).set.right, s.x.end);
+    assert.equal(branchBox(el).set.right, branchBox(plain).set.right);
+    assert.equal(branchBox(el).set.justify_end, true);
+    assert.equal(badge.set.right, s.x.end + Math.ceil(textWidth(spec.detail, s.small - 1)) + 8);
+    assert.ok(flowOf(base, spec.detail).set.max_w <= badge.set.right - s.x.end, "branch stops before the badge");
+    assert.ok(el.kids.some(k => k.set.right === badge.set.right + badge.set.w + 8 && texts(k).includes(spec.name)), "name stops before the badge");
+    assert.equal(base.hovered.set.opacity, 0); assert.equal(offer.hovered.set.opacity, 1);
+    const ring = dimAt(spec, { ...opts, ring: true });
+    assert.equal(byId(ring, "x/a").set.opacity, 0); assert.equal(byId(ring, "x/b").set.opacity, 1);
+    for (const layer of [offer, byId(ring, "x/b")]) {
+      assert.ok(!texts(layer).includes(spec.detail), "actions replace the branch, not the badge");
+      const strip = layer.kids.find(k => k.kids?.includes(byId(layer, "x/act/new")));
+      assert.deepEqual(strip.kids.map(k => [k.set.id, k.set.size]), [["x/act/new", s.act], ["x/act/more", s.act]]);
+      assert.equal(strip.set.right, 14); assert.ok(badge.set.right >= 14 + 2 * s.act);
+      assert.equal(badge.set.h, s.act); assert.equal(badge.set.top, strip.set.top);
+    }
+    assert.equal(byId(ring, "x/badge").set.right, badge.set.right);
+  }
+});
+
+test("short or absent branch: the badge leaves just enough room for both actions", () => {
+  for (const density of ["normal", "compact"]) for (const detail of ["", "a"]) {
+    const s = sizesOf(density), el = dimAt({ ...SPACE, detail }, { s });
+    assert.equal(byId(el, "x/badge").set.right, 14 + 2 * s.act);
+    assert.deepEqual(texts(byId(el, "x/a")), detail ? [detail] : []);
+    assert.deepEqual(texts(byId(el, "x/b")), []);
+  }
+});
+
+test("a long branch shares the action strip, leaving room for the badge and name on a narrow row", () => {
+  const name = "a-very-long-workspace-name", spec = { ...SPACE, name, detail: "a-very-long-branch-name" };
+  const small = dimAt(spec, { width: 200 }), large = dimAt({ ...spec, badge: { ...SPACE.badge, count: 123 } }, { width: 200 });
+  assert.ok(byId(large, "x/badge").set.w > byId(small, "x/badge").set.w);
+  assert.equal(byId(dimAt({ ...spec, lv: 1 }, { width: 150 }), "x/badge"), undefined, "leave the fold target clear");
+  for (const el of [small, large]) {
+    const badge = byId(el, "x/badge"), offer = byId(el, "x/b");
+    assert.ok(byId(offer, "x/act/new") && byId(offer, "x/act/more"));
+    assert.ok(!texts(offer).includes(spec.detail), "a crowded branch never runs under the button");
+    assert.equal(byId(el, "x/hit").set.tooltip, `${name}, ${spec.detail}`);
+    const room = 200 - 46 - 20 - badge.set.w - 2 * 8;
+    const branch = flowOf(byId(el, "x/a"), spec.detail);
+    assert.equal(branch.set.max_w, room * 0.62, "the actions are not counted twice");
+    assert.equal(badge.set.right, 20 + Math.ceil(branch.set.max_w) + 8);
+    assert.ok(200 - badge.set.right - badge.set.w - 8 - 46 >= 12, "room for the name");
+  }
+});
+
+test("badge: named, stopped before selection or dragging, run in the caller's context; absent while writing or in a rail", () => {
+  const cx = makeCx(), called = [];
+  const spec = { ...SPACE, act: assert.fail, badge: { ...SPACE.badge, act: c => called.push(c) } };
+  const el = dimAt(spec, { press: assert.fail, run: (f, c) => { called.push("run"); f(c); } }), badge = byId(el, "x/badge");
+  assert.equal(badge.set.role, "button");
+  assert.equal(badge.set.accessibility_label, SPACE.badge.name); assert.equal(badge.set.tooltip, SPACE.badge.name);
+  badge.on["on_mouse_down:left"]({}, cx);
+  assert.equal(cx.stopped, 1); assert.deepEqual(called, []);
+  badge.on.on_click({}, cx);
+  assert.equal(cx.stopped, 2); assert.deepEqual(called, ["run", cx]);
+  const editing = { ...spec, edit: { label: "Space name", value: "app" } };
+  assert.equal(byId(dimAt(editing, { fields: { active: () => "x", element: () => ({}) } }), "x/badge"), undefined);
+  for (const o of [{ rail: true }, { far: true }, { dead: true }]) assert.equal(byId(dimAt(spec, o), "x/badge"), undefined);
 });
 
 test("detail columns on a narrow panel: wider than the room kept for a detail, they count for nothing and the name keeps its width", () => {

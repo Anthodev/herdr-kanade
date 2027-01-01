@@ -35,6 +35,7 @@ import { palette, skin } from "./theme.js";
  * @property {(cx: Context) => void} [act] @property {(cx: Context) => void} [unfold] @property {(cx: Context) => void} [middle] the middle press on the row: stopped there, with no selection or drag behind it; nothing while the row is being written, dead or far
  * @property {import("./float.js").MenuSpec | (() => import("./float.js").MenuSpec)} [menu] right click, Menu key, Shift F10
  * @property {Act[]} [acts] three at most, in place of the detail
+ * @property {{ icon: string, count: number, name: string, act(cx: Context): void }} [badge] a persistent button between the name and the detail that gives way to the actions
  * @property {boolean} [aside] actions beside the detail, which stays (settings) @property {boolean} [pin] actions always seen (heads)
  * @property {Record<string, (cx: Context) => void>} [keys] by keystroke: "space", "delete", "f2", "n"
  * @property {(by: -1 | 1, cx: Context) => void} [move] Alt and an arrow
@@ -149,6 +150,7 @@ export function row(spec, o) {
   if (softGround) el.child(div().id(`${id}/soft`).absolute().left(s.x.inset + x).right(s.x.inset).top(1).bottom(1).rounded(s.radius.row).bg(softGround));
 
   const acts = writing || rail || dead ? [] : (spec.acts ?? []).slice(0, 3), n = acts.length, pinned = Boolean(spec.pin) && n > 0;
+  const candidate = writing || rail || dead || far ? undefined : spec.badge;
   // Read, for what List gives an unfold but is being written: the icon stays.
   const folds = Boolean(spec.unfold) && !writing && !rail && !dead && !far;
   const acting = n > 0 && !far, swap = acting && !pinned && !spec.aside, forced = ring || armed !== null;
@@ -170,19 +172,28 @@ export function row(spec, o) {
   if (dimDetailInk && hover) el.hover(e => e.text_color(p.dim));
   else if ((zone === "float" || dimmed) && hover) el.hover(e => e.text_color(p.muted));
 
+  const actionRight = seg ? 14 + seg.width + 10 : 14 + (spec.end ?? 0), strip = actionRight + n * s.act;
+  const badgeWidth = candidate ? 16 + 2 + Math.ceil(textWidth(String(candidate.count), s.small)) + 8 : 0;
+  // On narrow nested rows keep the fold target clear; the menu and keyboard still offer the action.
+  const badge = width - left - strip - badgeWidth - OFFER_GAP >= s.small ? candidate : undefined;
+  const detail = writing || rail || seg ? "" : detailWords(spec.detail);
+  // The badge precedes the wider of the resting branch and the hover actions. Only the name stops before the badge.
+  const badgeSwap = Boolean(badge && swap && detail);
+  const offerRight = strip + OFFER_GAP;
   let right = s.x.end + (spec.end ?? 0);
   if (pinned) right = 26 + n * s.act + (spec.end ?? 0);
   if (seg) right = 14 + seg.width + GAP + (n ? n * s.act + 10 : 0);
+  if (badge && !badgeSwap) right = offerRight + badgeWidth;
   const room = Math.max(0, width - left - right), size = s.text, heavy = Boolean(spec.head) || (spec.weight ?? 400) > 400;
-  const detail = writing || rail || seg ? "" : detailWords(spec.detail), nameWidth = textWidth(spec.name, size, { heavy });
+  const nameWidth = textWidth(spec.name, size, { heavy });
   // An empty run with a column width is kept: it reserves its column and says nothing.
   const runs = writing || rail || seg || !Array.isArray(spec.detail) ? [] : spec.detail.filter(part => part.text || part.w);
   const over = writing || rail || seg || dead || far || swap ? "" : detailWords(spec.hoverDetail);
   const overRuns = !over || !Array.isArray(spec.hoverDetail) ? [] : spec.hoverDetail.filter(part => part.text || part.w);
-  const least = n > 0 && !pinned && !spec.aside ? Math.max(0, n * s.act - 16) : 0;
+  const least = n > 0 && !pinned && !spec.aside && !badge ? Math.max(0, n * s.act - 16) : 0;
   // A trail is a rest detail drawn as an icon: only where the right side is otherwise empty. Pinned or beside actions never take its place, so it is not drawn with them either.
   const trail = Boolean(spec.trail) && !writing && !rail && !dead && !far && !seg && !detail && !over && !pinned && !(spec.aside && n), trailSwap = trail && swap;
-  const most = room * MOST;
+  const most = (room - (badgeSwap ? badgeWidth + 2 * OFFER_GAP : 0)) * MOST;
   // A `dimDetail` detail is drawn 1px smaller than an ordinary detail, in every ground it falls back to (plate, tint, raised, ring), so its measured room never changes when its ink does. Measured below at that size, as drawn.
   const detailSize = Boolean(spec.dimDetail) && zone === "nav" && !dimmed ? s.small - 1 : s.small;
   /** The width of a detail, and its column widths when they fit where a detail may stand: past that room they are dropped, so a narrow panel spends its width on the name. @param {DetailPart[]} list @param {string} words */
@@ -193,13 +204,14 @@ export function row(spec, o) {
     return width <= most ? { width, cols } : { width: plain, cols: null };
   };
   const det = wantedOf(runs, detail), hov = wantedOf(overRuns, over);
-  const wanted = detail ? det.width : 0, overWanted = over ? hov.width : 0, detailWidth = detail || least || over ? Math.max(least, Math.min(most, Math.max(wanted, overWanted))) : 0, beside = spec.aside && n && !seg ? n * s.act + 4 : 0;
+  const wanted = detail ? det.width : 0, overWanted = over ? hov.width : 0, detailWidth = detail || least || over ? Math.max(least, Math.min(most, Math.max(wanted, overWanted))) : 0, beside = spec.aside && n && !seg && !badge ? n * s.act + 4 : 0;
   /** The room kept at the right: a trail reuses the actions' room (`least`, inside `detailWidth`) rather than adding to it, and takes its own when nothing replaces it. */
   const reserved = trail ? Math.max(detailWidth, TRAIL) : detailWidth;
-  const nameRoom = room - (reserved ? reserved + GAP : 0) - (beside ? beside + GAP : 0);
-  // On a `dimDetail` row whose actions take the detail's place under the pointer or on the ring (a space's + and …), the restored detail stands before those actions on the offer layer — only when the actual name, measured as drawn, leaves it room beside them. `reserved` above is untouched, so the name is never permanently crowded for a hover-only showing; where it does not fit, the actions alone stand as before. The actions keep their right inset and targets either way.
-  const offerRight = 14 + (spec.end ?? 0) + n * s.act + OFFER_GAP;
-  const offerDetail = Boolean(spec.dimDetail) && zone === "nav" && !dimmed && !lifted && !writing && !spec.gone && swap && detail && wanted > 0 && nameWidth + GAP + wanted + offerRight <= width - left;
+  const badgeRight = badgeSwap ? Math.max(strip, right + Math.ceil(detailWidth) + OFFER_GAP) : strip;
+  const nameRight = badgeSwap ? badgeRight + badgeWidth + OFFER_GAP : right;
+  const nameRoom = badgeSwap ? width - left - nameRight : room - (reserved ? reserved + GAP : 0) - (beside ? beside + GAP : 0);
+  // On a `dimDetail` row without a badge whose actions take the detail's place under the pointer or on the ring (a space's + and …), the restored detail stands before those actions on the offer layer — only when the actual name, measured as drawn, leaves it room beside them. `reserved` above is untouched, so the name is never permanently crowded for a hover-only showing; where it does not fit, the actions alone stand as before. The actions keep their right inset and targets either way.
+  const offerDetail = !badge && Boolean(spec.dimDetail) && zone === "nav" && !dimmed && !lifted && !writing && !spec.gone && swap && detail && wanted > 0 && nameWidth + GAP + wanted + offerRight <= width - left;
 
   el.child(target());
   if (!rail) el.child(content());
@@ -243,6 +255,16 @@ export function row(spec, o) {
     const desc = div().absolute().left(left).right(s.x.end).top(s.row - 2).h(16).truncate().text_size(s.small).line_height("16px").child(spec.desc);
     if (dimRest) desc.text_color(detailInk); // a dimDetail desc inherits the row ink with its detail: darkened at rest, restored under the pointer and on the ring
     el.child(desc);
+  }
+  if (badge) {
+    const color = front ? p.foreground : p.muted;
+    el.child(div().id(`${id}/badge`).absolute().right(badgeRight).top(mid - s.act / 2).w(badgeWidth).h(s.act).rounded(s.radius.row)
+      .flex().items_center().justify_center().gap(2).role("button").accessibility_label(badge.name).tooltip(badge.name)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); run(cx => badge.act(cx), cx); })
+      .hover(e => e.bg(front && zone === "float" ? k.base : p.raised))
+      .child(icon(badge.icon, { size: 15, ink: color }))
+      .child(div().text_size(s.small).line_height(`${LINE}px`).text_color(color).whitespace_nowrap().child(String(badge.count))));
   }
   if (pinned) el.child(actions());
   if (seg) el.child(div().absolute().right(14).top(mid - s.seg / 2).child(seg.el));
@@ -291,7 +313,7 @@ export function row(spec, o) {
 
   /** The name, and the detail or the room it needs. */
   function content() {
-    const box = div().absolute().left(left).right(right).top(mid - LINE / 2).h(LINE).flex().items_center().gap(GAP);
+    const box = div().absolute().left(left).right(nameRight).top(mid - LINE / 2).h(LINE).flex().items_center().gap(GAP);
     if (writing && spec.edit && fields) return box.child(fields.element(id, { width: room, size, line: LINE, label: spec.edit.label }));
     const name = div().min_w(0).text_size(size).line_height(`${LINE}px`);
     if (!low) name.text_color(ink); else if (dimDetailInk) name.text_color(detailInk); // a low name would inherit the darkened detail ink: pin it back, so only the detail darkens
@@ -302,7 +324,7 @@ export function row(spec, o) {
     name.flex_1();
     box.child(name);
     if (beside) box.child(div().w(beside).flex_none());
-    if (detail || least || over) box.child(detailText(detail, runs, det.cols).min_w(reserved).opacity(swap || over ? 0 : 1));
+    if (!badgeSwap && (detail || least || over)) box.child(detailText(detail, runs, det.cols).min_w(reserved).opacity(swap || over ? 0 : 1));
     // Not replaced by the actions: the trail itself stands in the flow, so a chevron swapping the left icon leaves it be.
     if (trail && !trailSwap) box.child(trailMark());
     return box;
@@ -329,7 +351,7 @@ export function row(spec, o) {
   }
   /** @param {string} text @param {DetailPart[]} list @param {number[] | null} cols the column widths kept, or null: the runs as they come */
   function detailText(text, list, cols) {
-    const box = div().flex_none().max_w(most).text_right().text_size(detailSize).line_height(`${LINE}px`);
+    const box = div().flex_none().max_w(badgeSwap ? Math.min(most, badgeRight - right) : most).text_right().text_size(detailSize).line_height(`${LINE}px`);
     // On a darkened dim row the detail is pinned to its own ink: the row's inheritance is the name's, not the detail's, on hover either. A `dimDetail` detail is not pinned: it inherits the row ink — darkened at rest, `dim` under the pointer and on the ring — so only it darkens, and only at rest. Runs with a tone keep their own ink either way.
     if (dimRest) box.text_color(detailInk);
     if (!list.some(part => part.tone) && !cols) return box.truncate().child(text);
@@ -385,7 +407,7 @@ export function row(spec, o) {
   }
 
   function actions() {
-    const at = seg ? 14 + seg.width + 10 : spec.aside && !pinned ? s.x.end + (spec.end ?? 0) + detailWidth + 4 : 14 + (spec.end ?? 0);
+    const at = beside && !pinned ? s.x.end + (spec.end ?? 0) + detailWidth + 4 : actionRight;
     return div().absolute().right(at).top(mid - s.act / 2).h(s.act).flex().children(acts.map(act => {
       const sure = armed === act.id, name = sure ? act.sure ?? act.name : act.name, on = sure || act.on;
       const button = div().id(`${id}/act/${act.id}`).relative().size(s.act).flex_none().rounded(s.radius.row).flex().items_center().justify_center()

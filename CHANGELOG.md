@@ -5,6 +5,7 @@
 ### Features
 
 - feat(spaces): launch terminals and agents from the space menu
+- feat(spaces): show idle agent counts beside aligned branch names
 
 ### Fixes
 
