@@ -84,9 +84,9 @@ class Project:
         self.machine = machine
         if not file.is_absolute() or file.suffix.lower() not in (".html", ".htm"):
             raise ValueError
-        # A worktree may live under a hidden directory. Only routes below the
-        # root disallow hidden names, but traversal is invalid even above it.
-        if self.root == self.root.parent or ".." in file.parts:
+        # The chosen page may be under a hidden directory, but not a dotfile.
+        # Reject traversal even above the project root.
+        if self.root == self.root.parent or ".." in file.parts or file.name.startswith("."):
             raise ValueError
         if machine.startswith("-") or (machine and not machine.strip()):
             raise ValueError
@@ -96,12 +96,13 @@ class Project:
     def read(self, relative):
         if "\\" in relative or not relative.isprintable():
             raise FileNotFoundError
-        parts = relative.split("/")
-        if any(not p or p.startswith(".") for p in parts):
-            raise FileNotFoundError
         file = self.root / relative
-        if relative != self.page and not web_asset(parts, file.suffix.lower()):
-            raise FileNotFoundError
+        if relative != self.page:
+            parts = relative.split("/")
+            if any(not p or p.startswith(".") for p in parts):
+                raise FileNotFoundError
+            if not web_asset(parts, file.suffix.lower()):
+                raise FileNotFoundError
         if self.machine:
             data = subprocess.check_output(
                 ["hc", "exec", "--on", self.machine, "--timeout", "6", "--",

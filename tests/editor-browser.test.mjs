@@ -76,6 +76,27 @@ function get(url, path = url.pathname + url.search, headers = {}) {
 }
 
 for (const remote of [false, true]) {
+  test(`HTML browser: only the chosen page may cross a hidden directory (${remote ? "fake remote" : "local"})`, async t => {
+    const { root, docs, serve } = fixture(t);
+    const dir = join(docs, ".reports", "latest"), page = join(dir, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(page, "selected");
+    writeFileSync(join(dir, "other.html"), "private");
+    writeFileSync(join(dir, "data.js"), "private");
+    const url = remote ? await serve("/.worktrees/site/docs/.reports/latest/" + name, machine, "/.worktrees/site")
+      : await serve(page, "", root);
+    assert.equal(url.pathname, "/docs/.reports/latest/" + encodeURIComponent(name));
+    assert.equal((await get(url)).body, "selected");
+    assert.equal((await get(url, url.pathname)).status, 404);
+    assert.equal((await get(url, "/app.js" + url.search)).body, "alert(1)");
+    for (const path of ["other.html", "data.js", "%64ata.js", "%2e%2e/latest/data.js"]) {
+      assert.equal((await get(url, "/docs/.reports/latest/" + path + url.search)).status, 404, path);
+    }
+    rmSync(page);
+    symlinkSync("other.html", page);
+    assert.equal((await get(url)).status, 404);
+  });
+
   test(`HTML browser: saved page, project assets and boundaries (${remote ? "fake remote" : "local"})`, async t => {
     const { root, page, serve } = fixture(t);
     const url = remote ? await serve("/.worktrees/site/docs/" + name, machine, "/.worktrees/site") : await serve(page, "", root);
