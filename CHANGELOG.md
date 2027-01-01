@@ -2,20 +2,24 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
 ### Features
 
-- feat(files): open HTML in the browser from Files, Quick Look and the editor
-- feat(motion): unify hover fades and slide idle agent counts beside aligned actions
+- feat(files): open HTML in the browser from Files, Quick Look and the editor ([c69cb167b10f](https://github.com/Anthodev/herdr-kanade/commit/c69cb167b10f91fa040f3891ec16af9985a1209c449ea1ee7606ce846f241c8e))
+- feat(motion): unify hover fades and slide idle agent counts beside aligned actions ([19bf26feefbf](https://github.com/Anthodev/herdr-kanade/commit/19bf26feefbffd6a8fb53f99625466d7ce1fa047235367f9668fb7bef27b4866))
 
 ### Fixes
 
-- fix(spaces): right-align idle agent counts when branch names are hidden
-- fix(sessions): limit Sessions and Go to results to the active space
-- fix(spaces): exclude agents with running sub-agents from idle counts
+- fix(spaces): right-align idle agent counts when branch names are hidden ([3fa0ef33f7b4](https://github.com/Anthodev/herdr-kanade/commit/3fa0ef33f7b4a1991734564d4d2cef298a1db95adbaa38f8f9764ef82f54c120))
+- fix(sessions): limit Sessions and Go to results to the active space ([4d21b90b7b4a](https://github.com/Anthodev/herdr-kanade/commit/4d21b90b7b4a4011a1025b1ac60053297038f99739450dfde0c9e080b64fc88d))
+- fix(spaces): exclude agents with running sub-agents from idle counts ([4ee1f47a71dc](https://github.com/Anthodev/herdr-kanade/commit/4ee1f47a71dcbafa8a13e923ae1b7c33e38537993e48504f5f3ab3a747704898))
 
 ### Performance
 
-- perf(spaces): assign space icons once per sidebar render
+- perf(spaces): assign space icons once per sidebar render ([3be89f580c7d](https://github.com/Anthodev/herdr-kanade/commit/3be89f580c7d035a793ed5f2eeff887eb9fef1b59a53aa6fd8b5b0c58fcbff93))
+
+Full changelog: [v0.2.0...v0.3.0](https://github.com/Anthodev/herdr-kanade/compare/v0.2.0...v0.3.0)
 
 ## [0.2.0] - 2027-01-01
 
