@@ -22,7 +22,19 @@ import { palette } from "./theme.js";
 
 /** Around the plate: its shadow. A window is cut at its edges. */
 export const MARGIN = 20;
-const HEAD = 44, TABS = 28, GAP = 6, REST = 12, FOOT = 46, EDGE = 8, LEAST = 120, AGAIN = 2000;
+/** The plate's own width, settings only: the shared `float.settings` also sizes the update details, which keep theirs. */
+export const SETTINGS_WIDTH = 640;
+/** The plate is never taller than this, nor than 80% of the window, nor than the room below where it stands. */
+export const SETTINGS_MAX_HEIGHT = 700;
+const HEIGHT_SHARE = 0.8;
+const HEAD = 48, TABS = 32, GAP = 10, REST = 16, FOOT = 52, EDGE = 8, LEAST = 120, AGAIN = 2000;
+/** The plate's width in a window this wide: as wide as may be, with room for both shadow margins. @param {number} width the window's, in px at zoom 1 */
+export const settingsWidth = width => Math.max(0, Math.min(SETTINGS_WIDTH, Math.floor(width) - 2 * MARGIN));
+/** The tallest the plate may stand in a window this high, its window-top at `top` (the root's, in px at zoom 1) and lifted by `lift` while it stands there. Pure. @param {number} height @param {number} top @param {number} [lift] */
+export const settingsMaxHeight = (height, top, lift = 0) => {
+  const tall = Math.max(0, Math.floor(height)), plateTop = Math.max(EDGE, top + MARGIN + lift);
+  return Math.max(0, Math.min(SETTINGS_MAX_HEIGHT, Math.floor(tall * HEIGHT_SHARE), tall - EDGE - plateTop));
+};
 /** The lowest place that leaves room for a few rows, in px. @param {number} height the screen's */
 export const lowest = height => Math.max(0, height - EDGE - MARGIN - HEAD - TABS - GAP - FOOT - LEAST);
 const LAST = "kanade.settings.last";
@@ -83,7 +95,7 @@ export class Window {
     /** Where the middle of each row was. @type {Map<string, number>} */ this.mids = new Map();
     this.finding = ""; this.last = "";
     this.box = 0; /** Why settings.json can't be written, or "". */ this.broken = ""; this.watching = false;
-    this.nav = new Keys(cx, () => [this.tabs, this.page(this.now).list, this.back, this.herdr], { floats: this.floats, fields: this.fields, width: 560, leave: () => this.close() });
+    this.nav = new Keys(cx, () => [this.tabs, this.page(this.now).list, this.back, this.herdr], { floats: this.floats, fields: this.fields, width: SETTINGS_WIDTH + 2 * MARGIN, leave: () => this.close() });
     this.ears = [
       listen(cx, asks, (section, cx) => { if (section) this.go(section, cx); else if (this.holds()) { this.close(); return; } this.take(); cx.notify(); }),
       listen(cx, choices.said, (_, cx) => { this.look(cx); cx.timer.after(LATE, cx => { choices.settle(); cx.notify(); }); cx.notify(); }),
@@ -166,13 +178,15 @@ export class Window {
 
   /** @param {Context} cx */
   render(cx) {
-    const s = sizes(), size = windowSize(), width = Math.min(s.float.settings, (size?.width ?? 1200) - 2 * EDGE), said = this.broken || choices.trouble;
+    const s = sizes(), size = windowSize(), width = settingsWidth(size?.width ?? 1200), said = this.broken || choices.trouble;
     this.now = this.known(this.now);
     const { list } = this.page(this.now);
     list.set(rowsIn(this.now, this));
     this.settle(list, s);
     if (said) this.trouble.set([{ key: "trouble", icon: "triangle-alert", state: "late", ink: "front", name: this.broken || "This choice wasn’t kept", desc: this.broken ? "Nothing is written over it. Mend it by hand, then choose." : said, title: said }]);
-    const more = said ? this.trouble.height + GAP : 0, fixed = HEAD + TABS + GAP + FOOT + more, room = Math.max(LEAST, (size?.height ?? 900) - EDGE - Math.max(EDGE, this.top + MARGIN) - fixed);
+    // The plate fits under the cap for where it actually stands; what is over scrolls. The 64 px floor only keeps a dragged-too-low plate usable, past the cap.
+    const more = said ? this.trouble.height + GAP : 0, fixed = HEAD + TABS + GAP + FOOT + more;
+    const room = Math.max(64, settingsMaxHeight(size?.height ?? 900, this.top, this.lift) - fixed);
     // Under the pointer the foot stays where it is, whatever the section becomes.
     const held = this.nav.inside && ["reset", "herdr"].includes(this.nav.cursor?.list ?? "") && this.box > 0;
     const box = this.box = Math.min(room, held ? this.box : list.height + REST);

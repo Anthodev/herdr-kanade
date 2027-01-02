@@ -21,24 +21,25 @@ import { View, div } from "gpui-kit";
 import { appHome, checking, closeOverlay, openOverlay, props, readTextFile, shared, writeTextFile } from "herdr";
 import { commands } from "./bus.js";
 import { choices, takeBack } from "./choices.js";
-import { sizes, windowSize, zoom } from "./sizes.js";
-import { MARGIN, Window, asked, lowest } from "./window.js";
+import { windowSize, zoom } from "./sizes.js";
+import { MARGIN, Window, asked, lowest, settingsWidth } from "./window.js";
 
 const NAME = "kanade-settings", UNDO_MS = 600_000;
 
 /** Where the plate goes: where the window was dropped, else as in the drawings. In px at zoom 1. */
 async function spot() {
-  const size = windowSize(), z = zoom(), path = `${appHome()}/windows.json`;
+  const size = windowSize(), z = zoom(), path = `${appHome()}/windows.json`, width = size?.width ?? 1200;
   try {
     const text = await readTextFile(path), all = JSON.parse(text ?? "{}"), kept = all.places?.[NAME];
     if (Array.isArray(kept) && kept.every(Number.isFinite)) {
       const y = Math.min(kept[1] / z, lowest(size?.height ?? 800));
-      // Dropped too low to be used there. Herdr opens it where this file says, whatever is asked.
-      if (y < kept[1] / z) { kept[1] = Math.round(y * z); await writeTextFile(path, `${JSON.stringify(all, null, 2)}\n`, text); }
-      return { x: kept[0] / z, y };
+      const x = Math.min(kept[0] / z, Math.max(0, width - settingsWidth(width) - 2 * MARGIN));
+      // Dropped too low (or too far right) to be used there. Herdr opens it where this file says, whatever is asked.
+      if (y < kept[1] / z || x < kept[0] / z) { kept[0] = Math.round(x * z); kept[1] = Math.round(y * z); await writeTextFile(path, `${JSON.stringify(all, null, 2)}\n`, text); }
+      return { x, y };
     }
   } catch { /* It opens where it does the first time. */ }
-  return { x: Math.max(0, ((size?.width ?? 1200) - sizes().float.settings) / 2 - MARGIN), y: Math.round((size?.height ?? 800) * 0.14) - MARGIN };
+  return { x: Math.max(0, Math.round((width - settingsWidth(width)) / 2) - MARGIN), y: Math.round((size?.height ?? 800) * 0.14) - MARGIN };
 }
 
 /** @param {string} self the launcher's own overlay */

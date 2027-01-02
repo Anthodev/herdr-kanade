@@ -38,7 +38,7 @@ export function modRows(rest, w) {
       move: (by, cx) => step(id, by, cx), drop: true,
       drag: { start: () => { w.held = order; }, over: (key, below) => { w.held = moved(w.held ?? order, id, key.slice(2), below); }, end: (ok, cx) => { const { held } = w; w.held = null; if (ok && held && held.join("\n") !== was.join("\n")) w.pick(() => reorder(held), cx); } },
     })),
-    group("Elsewhere", 8),
+    group("Elsewhere", 14),
     ...elsewhere.map(id => modRow({ id, own: true, on: isOn(id), gone: false, author: "Kanade" }, w)), ...rest,
   ];
 }

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- fix(settings): give options more room, fold quota details and limit panel height
+
 - docs(kanade): simplify the guides and add a Herdr agent install prompt
 
 ## [0.4.0] - 2027-01-01

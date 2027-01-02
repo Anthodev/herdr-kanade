@@ -21,9 +21,10 @@ export function updateRows(w) {
     withBack("updates", { key: "o-updates", icon: "bell", name: "New versions", desc: SAID[mode], act: cx => w.pick(() => setMode(modes[(modes.indexOf(mode) + 1) % modes.length]), cx),
       seg: { value: mode, choices: modes.map(mode => [mode, MODES[mode]]), set: (next, cx) => w.pick(() => setMode(next), cx) } }, w),
     { key: "u-now", icon: "package", name: u.installed ? `Kanade ${u.installed}` : "Kanade", detail: u.text, state: busy(u) ? "working" : u.state === "conflict" ? "blocked" : u.state === "updated" ? "done" : null, title: u.error ?? undefined },
-    ...w.kept.map(id => {
+    ...w.kept.map((id, i) => {
       const action = can.find(action => action.id === id), live = action && !("off" in action && action.off);
-      return /** @type {Item} */ ({ key: `u-${id}`, icon: action?.icon ?? NAMES[id][1], name: action?.name ?? NAMES[id][0], ...(id === "notes" && u.error && { desc: u.error, title: u.error }), ...(live ? { act: () => { run(`kanade-update.${id}`); } } : { ink: "low", act: () => {} }) });
+      // The actions stand apart from the state line above them.
+      return /** @type {Item} */ ({ key: `u-${id}`, ...(i === 0 && { gap: 12 }), icon: action?.icon ?? NAMES[id][1], name: action?.name ?? NAMES[id][0], ...(id === "notes" && u.error && { desc: u.error, title: u.error }), ...(live ? { act: () => { run(`kanade-update.${id}`); } } : { ink: "low", act: () => {} }) });
     }),
   ];
 }

@@ -51,6 +51,6 @@ export function fontRows(which, w) {
         save: (text, stay, cx) => { w.find[key] = text ?? ""; if (!stay) w.finding = ""; else if (text?.trim() && list.length) pick(list[0].value)(cx); cx.notify(); } } : null },
     ...rows,
     ...(list.length ? [] : [/** @type {Item} */ ({ key: `${key}/none`, lv: 1, name: `No font called “${find.trim()}”`, ink: "low" })]),
-    ...(find.trim() || list.length === all.length ? [] : [/** @type {Item} */ ({ key: `${key}/all`, lv: 1, icon: "chevrons-up-down", name: `All ${all.length} fonts`, act: cx => { w.all[key] = true; cx.notify(); } })]),
+    ...(find.trim() || list.length === all.length ? [] : [/** @type {Item} */ ({ key: `${key}/all`, lv: 1, gap: 12, icon: "chevrons-up-down", name: `All ${all.length} fonts`, act: cx => { w.all[key] = true; cx.notify(); } })]),
   ];
 }
