@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
+## [0.4.2] - 2027-01-02
+
 ### Fixes
 
-- fix(files): keep file previews in Quick Look instead of expanding rows
+- fix(files): keep file previews in Quick Look instead of expanding rows ([0da27364639c](https://github.com/Anthodev/herdr-kanade/commit/0da27364639c7495ac432bff98b9a0a05f8e170e05d566fc15c6c20b06d181d1))
+
+Full changelog: [v0.4.1...v0.4.2](https://github.com/Anthodev/herdr-kanade/compare/v0.4.1...v0.4.2)
 
 ## [0.4.1] - 2027-01-02
 

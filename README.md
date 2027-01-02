@@ -7,7 +7,7 @@ Shells and coding agents share the same vertical tabs. Your terminal stays in th
   <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
 <p align="center">
-  <a href="VERSION"><img alt="Version 0.4.1" src="https://img.shields.io/badge/version-0.4.1-555"></a>
+  <a href="VERSION"><img alt="Version 0.4.2" src="https://img.shields.io/badge/version-0.4.2-555"></a>
   <a href="https://herdr.dev/"><img alt="Herdr App 0.1.21" src="https://img.shields.io/badge/Herdr%20App-0.1.21-555"></a>
   <a href="https://github.com/Anthodev/herdr-kanade/actions/workflows/ci.yml"><img alt="CI on develop" src="https://github.com/Anthodev/herdr-kanade/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-555"></a>
