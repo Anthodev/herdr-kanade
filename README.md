@@ -29,7 +29,7 @@ Kanade works in a plain folder, a Git worktree or a Jujutsu workspace.
 Full-size screenshots: [Mocha · Split terminals](https://github.com/Anthodev/herdr-kanade/blob/develop/docs/images/kanade-mocha.png) · [Dark · Go to search](https://github.com/Anthodev/herdr-kanade/blob/develop/docs/images/kanade-dark.png)
 
 - **Agents** — see which tab needs input, even when its sub-agents are folded away.
-- **Files and diffs** — preview files and review changes beside your terminal.
+- **Files** — browse folders, see change counts and press Space to preview a file in Quick look.
 - **Go to** — find a tab, jump to an agent or resume a past session.
 - **Quotas** — choose which providers and usage windows appear in the sidebar.
 - **Quick terminal** — hide each tab’s floating shell without stopping the command.
@@ -314,7 +314,7 @@ Kanade identifies Pi processes and pi-jar session folders on their host. It chec
 - Switching spaces or pages saves a note but closes its editor.
 - After dismissing the floating terminal menu with Escape, click the shell to regain focus.
 - Dragging settings can move the window offscreen. Long font lists may scroll slowly.
-- Kanade limits large trees and diffs. Native Windows lacks discard and sub-agent discovery.
+- Kanade limits the number of entries shown in large folders. Native Windows lacks discard and sub-agent discovery.
 - Pi shows up to 400 rows per terminal. Indentation stops at three levels. An abrupt exit can leave a temporary transcript on disk, but Kanade stops reading it.
 - The [browser preview](#controls) skips symlinks, dotfiles and assets in hidden folders, so pages there may look incomplete.
 - Tests simulate external integrations. Live providers, macOS and Windows remain unverified.

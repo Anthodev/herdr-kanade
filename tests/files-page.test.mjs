@@ -26,12 +26,12 @@ const url = `data:text/javascript,${encodeURIComponent(HERDR)}`;
 registerHooks({ resolve: (name, context, next) => name === "herdr" && context.parentURL?.includes("/kanade-files/") ? { url, shortCircuit: true } : next(name, context) });
 host.appHome = join(TMP, "app");
 const mod = name => import(`../mods/kanade-files/${name}.js`);
-const P = await mod("parse"), T = await mod("paths"), R = await mod("rows"), D = await mod("disk"), F = await mod("diff"), G = await mod("git"), X = await mod("discard"), W = await mod("where"), Repo = await mod("repo"), A = await mod("actions"), Pace = await mod("pace"), Sz = await mod("sizes"), { Folder } = await mod("folder"), { codeBlock } = await mod("code"), { default: Files } = await mod("main");
+const P = await mod("parse"), T = await mod("paths"), R = await mod("rows"), D = await mod("disk"), G = await mod("git"), X = await mod("discard"), W = await mod("where"), Repo = await mod("repo"), A = await mod("actions"), Pace = await mod("pace"), Sz = await mod("sizes"), { Folder } = await mod("folder"), { default: Files } = await mod("main");
 
 const rest = async () => {};
 const state = (files, more = {}) => { const s = Object.assign(P.emptyState(true), { repo: true }, more); for (const [rel, letter, add = 0, del = 0] of files) { P.mark(s, rel, letter); if (add || del) P.addLines(s, rel, add, del); } return s; };
 const listing = (...names) => D.parseListing(names.map(n => (n.endsWith("/") ? `d${n.slice(0, -1)}` : `f${n}`) + "\0").join(""));
-const known = (s, listings = {}, more = {}) => ({ state: s, listings: new Map(Object.entries(listings)), errors: new Map(), contents: new Map(), open: new Set(), shut: new Set(), files: new Set(), wide: new Map(), only: false, ...more });
+const known = (s, listings = {}, more = {}) => ({ state: s, listings: new Map(Object.entries(listings)), errors: new Map(), open: new Set(), shut: new Set(), wide: new Map(), only: false, ...more });
 const drawn = lines => lines.map(l => `${"  ".repeat(l.lv)}${l.kind === "folder" ? `${l.name}${l.open ? "/" : ""}` : l.kind === "file" ? `${l.name}${l.letter ? ` ${l.letter}` : ""}` : `<${l.kind}>`}`);
 
 test("a Files tab remembers the source pane's nested repository, not the first terminal, and stops following other tabs", () => {
@@ -160,7 +160,7 @@ test("the branch, folder and file rows carry the coloured counts; their spoken f
     const view = new Files(); view.init(null, makeCx());
     const s = Object.assign(P.emptyState(true), { repo: true, branch: "main" });
     P.mark(s, "src/a.js", "M"); P.addLines(s, "src/a.js", 3, 2); P.mark(s, "src/b.js", "D"); P.addLines(s, "src/b.js", 0, 4); s.binary.add("bin.dat");
-    const folder = { state: s, root: "/w", on: null, only: false, files: new Set() }, page = view.view;
+    const folder = { state: s, root: "/w", on: null, only: false }, page = view.view;
     const branch = page.branchRow(folder);
     assert.deepEqual(branch.detail, [{ text: "2 files" }, { text: " " }, { text: "+3", tone: "added" }, { text: " " }, { text: "−6", tone: "removed" }]);
     assert.equal(branch.say, "main, 2 files changed, 3 lines added, 6 removed");
@@ -179,7 +179,7 @@ test("ignored files and folders, descendants included: dim row with an eye-off t
     const view = new Files(); view.init(null, makeCx());
     const s = Object.assign(P.emptyState(true), { repo: true, branch: "main" });
     P.mark(s, "tmp/kept.js", "M"); P.addLines(s, "tmp/kept.js", 2, 1); P.mark(s, "src/gone.js", "D");
-    const folder = { state: s, root: "/w", on: null, only: false, files: new Set() }, page = view.view;
+    const folder = { state: s, root: "/w", on: null, only: false }, page = view.view;
     // The ignored folder itself, and what a folder's counts still say inside it.
     const dir = page.rowOf(folder, { kind: "folder", rel: "tmp", end: "tmp", name: "tmp", lv: 0, open: false, gone: false, dim: true, ignored: true }, 0);
     assert.deepEqual([dir.dim, dir.detail, dir.say, dir.title, dir.ink, dir.trail], [true, [{ text: "+2", tone: "added" }, { text: " " }, { text: "−1", tone: "removed" }], "tmp, folder, ignored, 1 file changed", "tmp, ignored", "rest", undefined], "its counts keep the right side: no trail over them");
@@ -217,7 +217,7 @@ test("the +/- columns are measured for the panel: widest counts below the total 
     const view = new Files(); view.init(null, makeCx());
     const page = view.view, s = Object.assign(P.emptyState(true), { repo: true, branch: "main" });
     P.mark(s, "src/a.js", "M"); P.addLines(s, "src/a.js", 5, 0); P.mark(s, "src/b.js", "M"); P.addLines(s, "src/b.js", 123, 45);
-    const folder = { state: s, root: "/w", on: null, only: false, files: new Set() };
+    const folder = { state: s, root: "/w", on: null, only: false };
     page.nav.width = 320;
     const cols = page.colsOf(s);
     // src aggregated below the total: +128 / −45, three and two figures.
@@ -258,7 +258,7 @@ test("change bars stand at 12px in Files only: the same +8 shift at every level,
     const view = new Files(); view.init(null, makeCx());
     const s = Object.assign(P.emptyState(true), { repo: true, branch: "main" });
     P.mark(s, "src/a.js", "M"); for (let lv = 0; lv <= 3; lv++) P.mark(s, `f${lv}.js`, "M");
-    const folder = { state: s, root: "/w", on: null, only: false, files: new Set() }, page = view.view;
+    const folder = { state: s, root: "/w", on: null, only: false }, page = view.view;
     const dir = page.rowOf(folder, { kind: "folder", rel: "src", lv: 0, open: false, gone: false, dim: false, ignored: false, name: "src", end: "src" }, 0);
     const files = [0, 1, 2, 3].map(lv => page.rowOf(folder, { kind: "file", rel: `f${lv}.js`, lv, letter: "M", name: `f${lv}.js`, own: false, dim: false, broken: false, ignored: false }, 0));
     page.list.set([dir, ...files]);
@@ -334,13 +334,13 @@ test("Files offers saved HTML in the menu only, rechecking the file, view and Hi
   } finally { Object.assign(host, was); }
 });
 
-test("a file row: quick look on Space and edit on E, in the acts and the menu; the diff still unfolds; what is gone or a folder is not looked at", () => {
+test("a file row: quick look on Space and edit on E, in the acts and the menu; pressing it unfolds no content; what is gone or a folder is not looked at", () => {
   const was = host.focused; host.spaces = []; host.panes = []; host.agents = []; host.focused = { pane: null, terminal: null, cwd: null };
   try {
     const view = new Files(); view.init(null, makeCx());
     const s = Object.assign(P.emptyState(true), { repo: true, branch: "main" });
     P.mark(s, "src/a.js", "M"); P.addLines(s, "src/a.js", 3, 2); P.mark(s, "src/gone.js", "D");
-    const folder = { state: s, root: "/w", on: "vps", only: false, files: new Set() }, page = view.view;
+    const folder = { state: s, root: "/w", on: "vps", only: false }, page = view.view;
     page.can = { agent: "vps/t1", opens: true, editor: true };
     const file = page.rowOf(folder, { kind: "file", rel: "src/a.js", lv: 1, letter: "M", name: "a.js", own: false, dim: false, broken: false, ignored: false }, 0);
     const props = { file: "/w/src/a.js", folder: "/w", on: "vps", line: null };
@@ -363,14 +363,15 @@ test("a file row: quick look on Space and edit on E, in the acts and the menu; t
     assert.deepEqual(rows.map(r => [r.key, r.detail ?? ""]), [["look", "Space"], ["edit", "E"], ["mention", ""], ["open", ""], ["copy", ""], ["discard", ""]]);
     host.runs.length = 0; rows.find(r => r.key === "look").act(makeCx());
     assert.deepEqual(host.runs, [["overlay", { mod: "kanade-preview", kind: "window", key: "kanade-preview", frame: "none", props }]]);
-    // Pressing the row still unfolds its diff; Space no longer has to wait for it.
-    assert.equal(typeof file.act, "function"); assert.equal(file.open, false);
+    // Pressing the row unfolds nothing: the content is seen by Quick look, on Space or by its button.
+    assert.deepEqual([file.act, file.unfold, file.open], [undefined, undefined, undefined]);
     const gone = page.rowOf(folder, { kind: "file", rel: "src/gone.js", lv: 1, letter: "D", name: "gone.js", own: false, dim: false, broken: false, ignored: false }, 0);
     assert.deepEqual([gone.acts.map(a => a.id), gone.keys], [["mention"], undefined]);
     const own = page.rowOf(folder, { kind: "file", rel: "nested", lv: 0, letter: "M", name: "nested", own: true, dim: false, broken: false, ignored: false }, 0);
     assert.deepEqual([own.acts.map(a => a.id), own.keys], [["mention"], undefined]);
     const dir = page.rowOf(folder, { kind: "folder", rel: "src", lv: 0, open: false, gone: false, ignored: false, name: "src", end: "src" }, 0);
     assert.deepEqual([dir.acts, dir.keys], [undefined, undefined]); // a folder keeps its menu, and nothing to look at
+    assert.deepEqual([typeof dir.act, typeof dir.unfold, dir.open], ["function", "function", false], "a folder still unfolds");
     assert.deepEqual(dir.menu().rows({ go: f => f }).filter(Boolean).map(r => r.key), ["mention", "copy"]); // no discard, as before
   } finally { host.focused = was; }
 });
@@ -439,20 +440,19 @@ test("what the watch says and nobody sees", () => {
   assert.ok(R.unseen("dist/a/b", s, open)); assert.ok(!R.unseen("dist", s, open)); assert.ok(!R.unseen("src/a", s, open)); assert.ok(!R.unseen("lib/a", s, open)); assert.ok(!R.unseen(".git/HEAD", s, open)); assert.ok(R.unseen(".git/index.lock", s, open));
   s.jj = true; assert.ok(R.unseen(".jj/working_copy/x", s, open)); assert.ok(!R.unseen(".jj/repo/op_heads/heads/ab12", s, open));
 });
-test("a diff, a preview, and what can't be shown", () => {
-  const patch = "diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@ f\n a\n-b\r\n+++c\n@@ -9 +9 @@\n--- d\n\\ No newline at end of file\n+e\n";
-  assert.deepEqual(F.parsePatch(patch, 80), { lines: [" a", "-b", "+++c", "~", "--- d", "+e"], more: 0, why: "" }); assert.deepEqual(F.parsePatch(patch, 2), { lines: [" a", "-b"], more: 3, why: "" });
-  assert.equal(F.parsePatch("diff --git a/x b/x\nBinary files a/x and b/x differ\n", 9).why, "Binary file"); assert.equal(F.parsePatch("diff --git a/x b/y\nsimilarity index 100%\nrename from x\nrename to y\n", 9).why, "Renamed, nothing else changed");
-  assert.equal(F.parsePatch("diff --git a/x b/x\nold mode 100644\nnew mode 100755\n", 9).why, "Only its permissions changed");
-  assert.deepEqual(F.parseText("a\nb\nc\n", 2), { lines: [" a", " b"], more: 1, why: "" }); assert.equal(F.parseText("", 2).why, "Empty file"); assert.deepEqual(F.parseText("a\nb\ncut", 9, { whole: false, total: 50 }), { lines: [" a", " b"], more: 48, why: "" });
-  assert.equal(F.parsePeek("b2048", 9).why, "Binary file, 2 KB"); assert.equal(F.parsePeek("g", 9).why, "It isn’t there any more"); assert.equal(F.parseText("x".repeat(9999), 9).lines[0].length, 301);
-  assert.equal(F.fileset('a "b"\\c\n'), 'root-file:"a \\"b\\"\\\\c\\n"');
-});
-test("code is drawn by blocks; far from what is seen only its room is kept", () => {
-  const content = { lines: Array.from({ length: 45 }, (_, i) => `${i % 2 ? "+" : "-"}line ${i}`), more: 0, why: "" }, k = known(state([["a", "M", 1]]), { "": listing("a") }, { files: new Set(["a"]), contents: new Map([["a", content]]) }), codes = R.treeRows(k).filter(l => l.kind === "code");
-  assert.deepEqual(codes.map(c => [c.from, c.to]), [[0, 20], [20, 40], [40, 45]]);
-  const list = { slots: new Map([["c", { y: 5000, h: 400 }]]), view: { top: 0, height: 800 } }, block = codeBlock(list, "c", codes[0]); assert.equal(texts(block.draw()).length, 0); assert.equal(block.h, 404);
-  list.view.top = 4600; assert.equal(texts(block.draw()).length, 20); assert.equal([...tree(block.draw())].filter(e => e.set.line_through).length, 10);
+test("words in place of a folder still draw as a block; a file's lines never stand in the page", () => {
+  const was = host.focused; host.spaces = []; host.panes = []; host.agents = []; host.focused = { pane: null, terminal: null, cwd: null };
+  try {
+    const view = new Files(); view.init(null, makeCx());
+    const s = Object.assign(P.emptyState(true), { repo: true, branch: "main" });
+    P.mark(s, "a", "M"); P.addLines(s, "a", 1, 1);
+    const folder = { state: s, root: "/w", on: null, only: false }, page = view.view;
+    const block = page.rowOf(folder, { kind: "say", rel: "bad", lv: 1, text: "You may not read it" }, 0);
+    assert.equal(block.key, "s/bad"); assert.ok(block.h > 0); assert.ok(texts(block.draw()).includes("You may not read it"));
+    const k = known(s, { "": listing("a") });
+    assert.deepEqual(R.treeRows(k).map(l => l.kind), ["file"], "no code or rest line under the file");
+    assert.deepEqual(R.changedRows(k).map(l => l.kind), ["file"]);
+  } finally { host.focused = was; }
 });
 test("which folder: the space's, the repository of the pane once out of it, when it begins lower, or when the space says little", () => {
   const space = (folder, more) => ({ id: "s", active: true, folder, machine: null, tabs: [{ id: "t" }], ...more }), pane = (cwd, more) => ({ pane: "p", terminal: "t1", tab: "t", cwd, branch: null, ...more }), focus = { pane: "p", terminal: "t1", cwd: null };
@@ -532,7 +532,6 @@ test("Undo doesn't write over what came since, and says where the copy is; nothi
 test("before the first commit, in a folder of the repository, in one git ignores, and outside any", async () => {
   const dir = repo(); mkdirSync(join(dir, "in/deep"), { recursive: true }); mkdirSync(join(dir, "out")); writeFileSync(join(dir, "in/deep/a"), "1\n2\n"); writeFileSync(join(dir, "in/b"), "1\n"); writeFileSync(join(dir, "top"), "1\n"); writeFileSync(join(dir, ".gitignore"), "out\n*.log\n"); writeFileSync(join(dir, "in/x.log"), ""); git(dir, "add", "in/deep/a");
   const s = await read(join(dir, "in")); assert.ok(s.unborn); assert.deepEqual([...s.files], [["deep/a", "A"], ["b", "?"]]); assert.deepEqual(s.lines.get(""), [3, 0]); assert.ok(s.ignored.has("x.log")); assert.equal(s.prefix, "in/");
-  assert.deepEqual((await F.readContent(join(dir, "in"), null, "deep/a", s, 80)).lines, ["+1", "+2"]); assert.deepEqual((await F.readContent(join(dir, "in"), null, "b", s, 80)).lines, ["+1"]);
   const was = print(dir, ["in/deep/a"]), given = await X.giveUp(s, "deep/a", null); assert.ok(!existsSync(join(dir, "in/deep/a"))); await X.takeBack(given); assert.equal(print(dir, ["in/deep/a"]), was);
   assert.ok((await read(join(dir, "out"))).rootIgnored); const none = join(TMP, "plain"); mkdirSync(none); const p = await read(none); assert.ok(p.known && !p.repo && !p.failed);
   // The repository read before is gone: found out, not believed.
@@ -546,14 +545,11 @@ test("the top of a repository: below it, in one inside another, in a worktree, a
 test("reading never writes in the repository", async () => {
   const dir = repo(); writeFileSync(join(dir, "a"), "1\n"); git(dir, "add", "a"); git(dir, "commit", "-qm", "one"); writeFileSync(join(dir, "a"), "1\n");
   const mark = () => readdirSync(join(dir, ".git"), { recursive: true }).map(f => { const st = statSync(join(dir, ".git", f)); return `${f} ${st.mtimeMs} ${st.size}`; }).join("\n"), before = mark();
-  const s = await read(dir); await F.readContent(dir, null, "a", s, 80); assert.equal(mark(), before);
+  await read(dir); assert.equal(mark(), before);
 });
 test("the files as they are: binary, empty, a pipe, a link to nothing, a very long one", async () => {
   const dir = join(TMP, "odd"); mkdirSync(join(dir, "in"), { recursive: true }); writeFileSync(join(dir, "bin"), Buffer.from([1, 0, 2])); writeFileSync(join(dir, "empty"), ""); symlinkSync("no", join(dir, "dead")); symlinkSync("in", join(dir, "way")); sh(dir, "mkfifo", ["pipe"]); writeFileSync(join(dir, "long"), Array.from({ length: 100_000 }, (_, i) => `line ${i}`).join("\n") + "\n"); writeFileSync(join(dir, "-n\nb"), "x");
   const list = await D.listFolder(dir, null); assert.deepEqual(list.list.map(e => [e.name, e.dir, e.broken]), [["in", true, false], ["way", true, false], ["-n\nb", false, false], ["bin", false, false], ["dead", false, true], ["empty", false, false], ["long", false, false], ["pipe", false, false]]);
-  const none = P.emptyState(true), show = rel => F.readContent(dir, null, rel, none, 80);
-  assert.equal((await show("bin")).why, "Binary file, 3 bytes"); assert.equal((await show("empty")).why, "Empty file"); assert.equal((await show("dead")).why, "A link that points nowhere"); assert.equal((await show("pipe")).why, "Not a file that can be read");
-  const long = await show("long"); assert.equal(long.lines.length, 80); assert.equal(long.more, 100_000 - 80);
   // Gone, and a file read as a folder, say the same; a folder that may not be read says so. Root reads past permissions, and Windows has no such modes.
   await assert.rejects(D.listFolder(join(dir, "nope"), null), /isn’t there/); await assert.rejects(D.listFolder(join(dir, "bin"), null), /isn’t there/);
   if (process.platform !== "win32" && process.getuid?.() !== 0) {
@@ -567,15 +563,14 @@ test("the files as they are: binary, empty, a pipe, a link to nothing, a very lo
       await assert.rejects(D.listFolder(child, null), /may not read/);
     } finally { chmodSync(locked, 0o755); }
   }
-  assert.deepEqual((await show("-n\nb")).lines, [" x"]);
 });
 test("a folder: unfolded on demand, read again, changed while it shows", async () => {
   const dir = repo(); mkdirSync(join(dir, "src/ui"), { recursive: true }); mkdirSync(join(dir, "docs")); writeFileSync(join(dir, "src/ui/a.ts"), "1\n2\n"); writeFileSync(join(dir, "docs/x"), "x\n"); git(dir, "add", "-A"); git(dir, "commit", "-qm", "one"); writeFileSync(join(dir, "src/ui/a.ts"), "1\n3\n");
   const jobs = [], cx = { ...makeCx(), sleep: async () => {}, spawn: f => { jobs.push(f(cx)); return { cancel() {} }; } }, settle = async () => { while (jobs.length) await jobs.shift(); }, folder = new Folder("k", dir, null);
   let done = 0; folder.read(cx, () => { done++; }); await settle(); assert.equal(done, 1);
-  assert.deepEqual(drawn(R.treeRows(folder)), ["docs", "src/ui/", "  a.ts M"]); folder.flipFile("src/ui/a.ts", cx); folder.flipFolder("docs", cx); await settle(); assert.deepEqual(folder.contents.get("src/ui/a.ts").lines, [" 1", "-2", "+3"]); assert.ok(drawn(R.treeRows(folder)).includes("  x"));
-  // Same count of lines, other words.
-  writeFileSync(join(dir, "src/ui/a.ts"), "1\n4\n"); folder.read(cx, () => {}); await settle(); assert.deepEqual(folder.contents.get("src/ui/a.ts").lines, [" 1", "-2", "+4"]);
+  assert.deepEqual(drawn(R.treeRows(folder)), ["docs", "src/ui/", "  a.ts M"]); folder.flipFolder("docs", cx); await settle(); assert.deepEqual(drawn(R.treeRows(folder)), ["docs/", "  x", "src/ui/", "  a.ts M"]);
+  // Same count of lines, other words: the counts are read again, and no content stands under the file.
+  writeFileSync(join(dir, "src/ui/a.ts"), "1\n4\n"); folder.read(cx, () => {}); await settle(); assert.deepEqual(folder.state.lines.get("src/ui/a.ts"), [1, 1]); assert.deepEqual(drawn(R.treeRows(folder)), ["docs/", "  x", "src/ui/", "  a.ts M"]);
   rmSync(join(dir, "docs"), { recursive: true }); folder.read(cx, () => {}); await settle(); assert.ok(drawn(R.treeRows(folder)).includes("  x D"));
   rmSync(dir, { recursive: true }); folder.read(cx, () => {}); await settle(); assert.deepEqual(R.treeRows(folder).map(l => l.text), ["It isn’t there any more"]);
 });
@@ -600,11 +595,11 @@ test("jj: where a repository begins, with or without .git, without an operation 
     const s = await read(dir); assert.equal(s.pre.length, 2); assert.ok(s.ignored.has("out"));
   }
 });
-test("jj, sharing its folder with git: bookmark, kinds, a diff, and Undo to the byte", { skip: spawnSync("jj", ["--version"]).error && "no jj" }, async () => {
+test("jj, sharing its folder with git: bookmark, kinds, and Undo to the byte", { skip: spawnSync("jj", ["--version"]).error && "no jj" }, async () => {
   const dir = join(TMP, "jj"); mkdirSync(join(dir, "lib"), { recursive: true }); const jj = (...args) => sh(dir, "jj", args).toString();
   writeFileSync(join(dir, "a.txt"), "a\nb\n"); writeFileSync(join(dir, "é à.txt"), "keep me\nas I am\n"); writeFileSync(join(dir, "gone"), "g\n"); writeFileSync(join(dir, ".gitignore"), "out\n"); writeFileSync(join(dir, "out"), "o"); jj("git", "init", "--colocate"); jj("commit", "-m", "one"); jj("bookmark", "create", "-r", "@-", "main line".replace(" ", "-"));
   writeFileSync(join(dir, "a.txt"), "a\r\nB"); writeFileSync(join(dir, "lib/-new\n\"x\""), "n\n"); rmSync(join(dir, "gone")); rmSync(join(dir, "é à.txt")); writeFileSync(join(dir, "ü.txt"), "keep me\nas I am\n");
   const s = await read(dir), rels = [...s.files.keys()]; assert.ok(s.jj && s.repo); assert.equal(s.branch, "main-line"); assert.deepEqual([...s.files].sort(), [["a.txt", "M"], ["gone", "D"], ["lib/-new\n\"x\"", "A"], ["ü.txt", "R"]]); assert.equal(s.from.get("ü.txt"), "é à.txt"); assert.ok(s.ignored.has("out"));
-  assert.deepEqual((await F.readContent(dir, null, "a.txt", s, 80)).lines, ["-a", "-b", "+a", "+B"]); assert.deepEqual((await F.readContent(dir, null, "lib/-new\n\"x\"", s, 80)).lines, ["+n"]); assert.equal((await F.readContent(dir, null, "ü.txt", s, 80)).why, "Renamed, nothing else changed");
+  assert.deepEqual(s.lines.get("a.txt"), [2, 2]); assert.deepEqual(s.lines.get("lib/-new\n\"x\""), [1, 0]); assert.equal(X.fileset('a "b"\\c\n'), 'root-file:"a \\"b\\"\\\\c\\n"');
   for (const rel of rels) { const own = [rel, s.from.get(rel)].filter(Boolean), before = print(dir, own, true), given = await X.giveUp(s, rel, null), now = await read(dir); assert.ok(!own.some(p => now.files.has(p)), rel); assert.equal(now.files.size, rels.length - 1); await X.takeBack(given); assert.equal(print(dir, own, true), before, rel); assert.deepEqual([...(await read(dir)).files].sort(), [...s.files].sort()); }
 });

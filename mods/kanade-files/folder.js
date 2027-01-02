@@ -1,7 +1,6 @@
 // The folder shown: what was read of it, what is unfolded in it, and when it is read again. It lives as long as its space
 // may show it again; a read that ends after another folder took its place still belongs to it.
 import { exec, watchFolder, window } from "herdr";
-import { FIRST, FULL, readContent } from "./diff.js";
 import { listFolder } from "./disk.js";
 import { baseOf, readState } from "./git.js";
 import { changed, due, ended, newPace, started } from "./pace.js";
@@ -30,11 +29,8 @@ export class Folder {
     this.state = emptyState();
     /** @type {Map<string, import("./disk.js").Listing>} */ this.listings = new Map();
     /** @type {Map<string, string>} */ this.errors = new Map();
-    /** @type {Map<string, import("./diff.js").Content>} */ this.contents = new Map();
     /** @type {Set<string>} */ this.open = new Set();
     /** @type {Set<string>} */ this.shut = new Set();
-    /** @type {Set<string>} */ this.files = new Set();
-    /** Those asked for in full. @type {Set<string>} */ this.long = new Set();
     /** @type {Map<string, number>} */ this.wide = new Map();
     /** Unfolded while a read was going on. @type {Folder["listings"]} */ this.late = new Map();
     this.only = false; this.offset = 0;
@@ -44,7 +40,6 @@ export class Folder {
     this.pace = newPace(Date.now()); this.loading = false; this.again = false;
     /** The root with its links resolved, as a watch says it. @type {string | null | undefined} */ this.real = undefined;
     /** @type {import("herdr").FolderWatch | null} */ this.watch = null; this.watching = false; this.shown = false;
-    /** What the watch saw since the last read; null: anything may have changed. @type {Set<string> | null} */ this.touched = null;
   }
 
   /* ---------- reading ---------- */
@@ -52,11 +47,11 @@ export class Folder {
   /** Reads all that is shown again. Not from render(). @param {AsyncContext} cx @param {(cx: AsyncContext) => void} done */
   read(cx, done) {
     if (this.loading) { this.again = true; return; }
-    const began = Date.now(), { touched } = this;
-    this.loading = true; this.again = false; this.touched = this.watching ? new Set() : null; this.late.clear();
+    const began = Date.now();
+    this.loading = true; this.again = false; this.late.clear();
     started(this.pace);
     cx.spawn(async cx => {
-      try { await this.readAll(cx, touched); }
+      try { await this.readAll(cx); }
       catch (e) { console.error(e); }
       this.loading = false; this.ready = true; this.rev++;
       ended(this.pace, Date.now() - began, Date.now(), this.watching);
@@ -67,8 +62,8 @@ export class Folder {
     });
   }
 
-  /** @param {AsyncContext} cx @param {Set<string> | null} touched */
-  async readAll(cx, touched) {
+  /** @param {AsyncContext} cx */
+  async readAll(cx) {
     const rest = () => cx.sleep(1), first = !this.ready, { base } = this;
     /** @type {Folder["listings"]} */ const listings = new Map();
     /** @type {Folder["errors"]} */ const errors = new Map();
@@ -78,9 +73,6 @@ export class Folder {
       for (const rel of state.files.keys()) for (const a of ancestors(rel)) this.open.add(a);
       await this.gather([...this.open].filter(rel => !dirOf(rel)), listings, errors);
     }
-    // A file may have changed with the same count of lines: read again, unless the watch says which did (it is silent on what git ignores).
-    const files = [...this.files].filter(rel => !this.contents.has(rel) || !touched || touched.has(rel) || !state.files.has(rel) || state.files.get(rel) !== this.state.files.get(rel) || String(state.lines.get(rel)) !== String(this.state.lines.get(rel)));
-    await this.fill(files, state);
     for (const [rel, listing] of this.late) if (!listings.has(rel)) listings.set(rel, listing);
     this.state = state; this.listings = listings; this.errors = errors;
     // No change left: the filter has nothing to filter, and the tree is the person's again.
@@ -105,14 +97,6 @@ export class Folder {
     }
   }
 
-  /** @param {string[]} files @param {import("./parse.js").State} state */
-  async fill(files, state) {
-    await each(files, async rel => {
-      const content = await readContent(this.root, this.on, rel, state, this.long.has(rel) ? FULL : FIRST);
-      if (this.files.has(rel)) this.contents.set(rel, content);
-    });
-  }
-
   /* ---------- what the person does ---------- */
 
   /** @param {string} rel @param {AsyncContext | Context} cx */
@@ -123,32 +107,14 @@ export class Folder {
     this.only = false;
     if (this.open.delete(rel)) return;
     this.open.add(rel);
-    this.load([rel], [], cx);
+    this.load([rel], cx);
   }
-  /** @param {string} rel @param {AsyncContext | Context} cx */
-  flipFile(rel, cx) {
-    this.rev++;
-    if (this.files.delete(rel)) { this.contents.delete(rel); this.long.delete(rel); return; }
-    this.files.add(rel);
-    this.load([], [rel], cx);
-  }
-  /** The rest of a file. @param {string} rel @param {AsyncContext | Context} cx */
-  lengthen(rel, cx) { this.long.add(rel); this.load([], [rel], cx); }
-  /** @param {string[]} rels @param {boolean} show @param {AsyncContext | Context} cx */
-  showDiffs(rels, show, cx) {
-    this.rev++;
-    if (!show) { for (const rel of rels) { this.files.delete(rel); this.contents.delete(rel); this.long.delete(rel); } return; }
-    const fresh = rels.filter(rel => !this.files.has(rel)), folders = new Set(rels.flatMap(ancestors));
-    for (const rel of rels) this.files.add(rel);
-    for (const rel of folders) { this.shut.delete(rel); this.open.add(rel); }
-    this.load([...folders].filter(rel => !dirOf(rel)), fresh, cx);
-  }
-  /** Folders, then files. @param {string[]} folders @param {string[]} files @param {AsyncContext | Context} cx */
-  load(folders, files, cx) {
+  /** Folders. @param {string[]} folders @param {AsyncContext | Context} cx */
+  load(folders, cx) {
     cx.spawn(async (/** @type {AsyncContext} */ cx) => {
       /** @type {Folder["listings"]} */ const listings = new Map();
       /** @type {Folder["errors"]} */ const errors = new Map();
-      await Promise.all([this.gather(folders, listings, errors), this.fill(files, this.state)]);
+      await this.gather(folders, listings, errors);
       for (const [rel, listing] of listings) { this.late.set(rel, listing); this.listings.set(rel, listing); this.errors.delete(rel); }
       for (const [rel, error] of errors) this.errors.set(rel, error);
       this.rev++;
@@ -172,12 +138,12 @@ export class Folder {
           const paths = await (this.watch = watchFolder(this.root));
           if (!this.shown) break;
           // Herdr took it back, for another folder: what happened meanwhile isn't known.
-          if (!paths?.length) { this.touched = null; this.base = null; break; }
+          if (!paths?.length) { this.base = null; break; }
           if (this.touch(paths) && changed(this.pace, front(), Date.now()) && !this.loading) this.read(cx, done);
           else if (this.loading) this.pace.dirty = true;
         }
       } catch { /* too large to watch: the clock does it */ }
-      this.watching = false; this.watch = null; this.touched = null;
+      this.watching = false; this.watch = null;
     });
   }
   /** Whether one of these paths shows. @param {string[]} paths */
@@ -189,7 +155,6 @@ export class Folder {
       shows = true;
       // A repository made or removed here, a commit, or too much to say.
       if (!rel || rel === ".git" || rel === ".jj") this.base = null;
-      if (!rel || /^\.(?:git|jj)(?:\/|$)/.test(rel)) this.touched = null; else this.touched?.add(rel);
     }
     return shows;
   }

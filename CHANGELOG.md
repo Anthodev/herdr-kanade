@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixes
+
+- fix(files): keep file previews in Quick Look instead of expanding rows
+
 ## [0.4.1] - 2027-01-02
 
 ### Fixes

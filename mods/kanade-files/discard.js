@@ -2,7 +2,6 @@
 // then does git or jj put the committed one back. Undo brings the very same bytes, the mode, the date, and git's index too. If
 // the file changed in between, Undo touches nothing: it says where the copy is. Copies stay 30 days.
 import { appHome, exec } from "herdr";
-import { fileset } from "./diff.js";
 import { JJ_PLAIN, READ, gitOf, onWindows } from "./repo.js";
 
 /** What Undo needs, in shared `kanade.files.undo`: the mod may start again in between. `paths`: from `top`; the old one too for a renamed file. @typedef {{ v: 1, id: string, at: number, on: string | null, top: string, jj: boolean, paths: string[] }} Given */
@@ -65,6 +64,9 @@ const store = on => on ? "" : `${appHome()}/kanade/files`;
 const why = (/** @type {number} */ code, /** @type {string} */ said) => ({
   10: "It couldn’t be copied first, so nothing was changed.", 11: "It isn’t a file.", 12: `Nothing was changed. ${said.trim().split("\n")[0].slice(0, 160)}`.trim(),
 })[code] ?? "It didn’t work.";
+
+/** A path as a jj fileset, from the top of the repository. @param {string} path */
+export const fileset = path => `root-file:"${path.replace(/["\\]/g, "\\$&").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`;
 
 /** Whether a file's changes can be given up here. Not a conflict (which side?), not a repository inside this one. @param {import("./parse.js").State} state @param {string} rel @param {string | null} on */
 export const canDiscard = (state, rel, on) => state.files.has(rel) && state.files.get(rel) !== "U" && !state.folders.has(rel) && !onWindows(on);

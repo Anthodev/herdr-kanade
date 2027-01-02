@@ -9,7 +9,7 @@ Every block of the final layout is already in place: no lot has to touch `layout
 | `kanade-side` | 3 | `column`, `top`, `model`, `tree`, `rows`, `menus`, `agents`; `foot` and `machine-card` are lot 9's | `side-top` {top}, `side-body` {body} | `focus` | `kanade.spaceIcons` |
 | `kanade-pane` | 4 | `menu`, `facts`, `links`, `equalize`, `corner`, `context`, `context-io`, `locate`, `agent-*` | head of each pane {head}; `terminal_menu` | | |
 | `kanade-strip` | 5 | `strip`, `menus`, `halves`, `welcome` | `right-head` {head}, `low-head` {low}, `right-foot` {foot} | `focus` `undo` | `kanade.right` `.slide` `.mods` `.undo` |
-| `kanade-files` | 6 | `where`, `folder`, `git`, `disk`, `diff`, `parse`, `rows`, `pace`, `paths`, `discard`, `actions`, `code` | `files` {page} | `focus` `undo` | `kanade.news.files` `.undo` `.files.undo` |
+| `kanade-files` | 6 | `where`, `folder`, `git`, `disk`, `parse`, `rows`, `pace`, `paths`, `discard`, `actions` | `files` {page} | `focus` `undo` | `kanade.news.files` `.undo` `.files.undo` |
 | `kanade-notes` | 7 | `notes-page`, `long`, `calendar`, `bell`, `share`, `disk`, `store`, `items`, `due`, `remind`, `markdown`; `tests/notes-*` | none in the active layout; a tab of its own {tab} | `new` `open` `undo` `focus` (the visible tab) | `.undo` |
 | `kanade-sessions` | 8 | `actions`; `sessions` of `lib/` | `sessions` {page} | `focus` | `kanade.news.sessions` `kanade.sessions.show` `kanade.sessions.scope` |
 | `kanade-quota` | 9 | `collect`, `providers`, `report`, `helpers/`; `kanade-side/{foot,measures}` | `quota`, 0 px | `refresh` | `kanade.quota` |

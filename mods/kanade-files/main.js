@@ -1,5 +1,5 @@
-// kanade-files: the page "Files" of the right column. The branch and the total of the changes, the tree, a diff that
-// unfolds under its file, a quick look (Space) and the editor, opening, mentioning to the agent, giving up a change (undoable). Without Git: the tree alone. Lot 6.
+// kanade-files: the page "Files" of the right column. The branch and the total of the changes, the tree, a quick
+// look (Space) and the editor, opening, mentioning to the agent, giving up a change (undoable). Without Git: the tree alone. Lot 6.
 //
 // Block     `files` { part: "page" }, in right-stack or right-stack-2: kanade-core moves it, the copy goes on
 // Tab       { part: "tab", source?: pane id }: starts in that pane’s repository, without publishing column news.
@@ -7,9 +7,9 @@
 // Writes    kanade.news.files (publish("files", …)), kanade.undo, kanade.files.undo (discard.js: the last change given up).
 //           On disk, kanade/files/<id>/: a copy of each file given up, 30 days; on another machine, in its state folder
 // Reads     spaces(), panes(), agents(), focused(), kanade.slide (through Page)
-// Files     main.js: the view. where.js: which folder. folder.js: what was read of it, and when. git.js, disk.js, diff.js: reading
+// Files     main.js: the view. where.js: which folder. folder.js: what was read of it, and when. git.js, disk.js: reading
 //           (repo.js runs git and jj). browser.js opens saved HTML from the context menu.
-//           parse.js, rows.js, pace.js, paths.js: pure. discard.js, actions.js: doing. code.js: drawing a diff.
+//           parse.js, rows.js, pace.js, paths.js: pure. discard.js, actions.js: doing.
 //           Parts of them come from elsewhere: licenses/ here, and `cloned_from` in mod.json
 // Not here  the title of the page and its icon: kanade-strip draws them from lib/mods.js
 import { View, div } from "gpui-kit";
@@ -17,7 +17,6 @@ import { checking, focused, home, panes, props, setShared, shared, spaces } from
 import { agentHere, canOpen, copy, mention, sorry } from "./actions.js";
 import { Browser, isHtml } from "./browser.js";
 import { commands } from "./bus.js";
-import { codeBlock, sayBlock } from "./code.js";
 import { GIVEN, canDiscard, giveUp, takeBack } from "./discard.js";
 import { Floats } from "./float.js";
 import { Folder } from "./folder.js";
@@ -41,13 +40,19 @@ import { offerUndo } from "./undo.js";
 import { Tops, placeOf } from "./where.js";
 
 /** @typedef {import("gpui-kit").Context} Context @typedef {import("gpui-kit").AsyncContext} AsyncContext @typedef {import("./list.js").Item} Item @typedef {import("./row.js").Act} Act */
-/** Folders kept with what is unfolded in them. "Show all diffs": how many. ms: the clock; how long a first read stays silent. */
-const KEPT = 12, ALL = 60, TICK = 1000, SILENT = 400;
+/** Folders kept with what is unfolded in them. ms: the clock; how long a first read stays silent. */
+const KEPT = 12, TICK = 1000, SILENT = 400;
 /** Under this width the panel is narrow: no room is spent reserving empty +/- columns. */
 const NARROW = 300;
 /** The kinds of change, as a state of the row and in words. @type {Record<import("./parse.js").Letter, [state: import("./bar.js").State | null, said: string]>} */
 const SAID = { "?": ["added", "not tracked"], A: ["added", ""], M: ["modified", ""], R: ["modified", "renamed"], T: ["modified", "another type"], U: ["blocked", "conflict"], D: [null, "deleted"] };
 const some = (/** @type {number} */ n, /** @type {string} */ what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+
+/** Room above and under a said text: a folder that can't be read, an empty one. @param {string} key @param {string} text @param {number} lv @returns {import("./list.js").BlockSpec} */
+function sayBlock(key, text, lv) {
+  const s = sizes(), h = s.line + 4 + 8;
+  return { key, h, lv, draw: () => div().w_full().h(h).pt(4).pl(s.x.name + lv * s.x.level).pr(s.x.end).text_size(s.small).line_height(`${s.line}px`).text_color(palette().dim).child(div().truncate().child(text)) };
+}
 
 // Both densities share this mod's local x coordinates. Change bars stand on the hit inset, closer to the icon.
 sizes().x.bar = 12;
@@ -154,13 +159,10 @@ class FilesPage {
 
   /** @param {Folder} folder @param {[number, number]} [cols] @returns {Item} */
   branchRow(folder, cols) {
-    const { state } = folder, only = folder.only && state.files.size > 0, n = state.files.size - state.folders.size, shown = [...folder.files].filter(rel => state.files.has(rel)), many = n > ALL, all = n > 0 && shown.length >= Math.min(n, ALL);
-    // The first ones as they are listed: git sorts file10 before file2.
-    const first = () => changedRows({ ...folder, shut: new Set(), files: new Set() }).flatMap(line => line.kind === "file" && !line.own ? [line.rel] : []).slice(0, ALL);
+    const { state } = folder, only = folder.only && state.files.size > 0;
     if (state.failed) return { key: "branch", icon: "git-branch", name: "Git didn’t answer", ink: "low", title: "This repository is too large, too slow, or broken: the files are shown without their state." };
     /** @type {Act[]} */ const acts = state.files.size ? [
-      { id: "only", icon: "list-filter", name: "Only changes", on: only, act: cx => this.act(cx, f => { f.only = !f.only; f.rev++; }) },
-      { id: "all", icon: all ? "fold-vertical" : "unfold-vertical", name: all ? "Hide all diffs" : many ? `Show the first ${ALL} diffs` : "Show all diffs", act: cx => this.act(cx, f => f.showDiffs(all ? shown : first(), !all, cx)) }] : [];
+      { id: "only", icon: "list-filter", name: "Only changes", on: only, act: cx => this.act(cx, f => { f.only = !f.only; f.rev++; }) }] : [];
     const name = branchText(state), sum = state.lines.get("") ?? [0, 0], what = state.jj ? "bookmark" : "branch";
     return {
       key: "branch", icon: "git-branch", name: names("branch", name), ink: "front", detail: totalDetail(state, cols), acts,
@@ -221,19 +223,14 @@ class FilesPage {
         state: sum ? sum[1] === sum[0] ? "added" : "modified" : null, say: `${line.name}, folder${line.dim ? ", ignored" : ""}${sum ? `, ${some(sum[0], "file")} changed` : ""}`, title: line.dim ? `${plain(line.end)}, ignored` : line.end.includes("/") ? plain(line.end) : undefined, menu: () => this.menuOf(folder, line.end, acts) };
     }
     if (line.kind === "file") {
-      const { letter, name } = line, gone = letter === "D", [mark, said] = letter ? SAID[letter] : [null, line.broken ? "broken link" : ""], acts = this.actsOf(folder, rel, { gone, dir: line.own }), shown = gone || line.own ? null : this.inspectOf(folder, rel), flip = (/** @type {Context} */ cx) => this.act(cx, f => f.flipFile(rel, cx));
+      const { letter, name } = line, gone = letter === "D", [mark, said] = letter ? SAID[letter] : [null, line.broken ? "broken link" : ""], acts = this.actsOf(folder, rel, { gone, dir: line.own }), shown = gone || line.own ? null : this.inspectOf(folder, rel);
       const lines = linesOf(state.lines.get(rel)), numbers = linesDetail(state.lines.get(rel), cols), from = state.from.get(rel), status = !letter && line.dim ? "ignored" : "", detail = numbers.length ? numbers : (letter === "?" || letter === "D" ? "" : said) || (state.binary.has(rel) ? "binary" : "");
       // Three hover slots: keep the external opener beside Look and Edit. Mention stays in the menu.
       const hover = acts.length > 3 ? acts.filter(a => a.id !== "mention") : acts;
       return { key: `f/${rel}`, lv, gap, icon: line.own ? "folder-git-2" : fileIcon(rel), name, ...(line.own ? {} : { keepExt: true }), ink: gone || line.dim ? "low" : letter ? "front" : "rest", dim: line.dim, gone, state: mark, detail, ...(line.dim && !detail ? { trail: "eye-off" } : {}), acts: hover, menu: () => this.menuOf(folder, rel, acts, line.broken ? null : shown),
-        say: [name, status, said, lines].filter(Boolean).join(", "), title: from ? `${plain(from)} → ${plain(rel)}` : line.dim ? `${plain(rel)}, ignored` : undefined, ...(shown ? { keys: { space: () => lookFile(shown), e: () => editFile(shown) } } : {}), ...(line.own ? {} : { act: flip, unfold: flip, open: folder.files.has(rel) }) };
+        say: [name, status, said, lines].filter(Boolean).join(", "), title: from ? `${plain(from)} → ${plain(rel)}` : line.dim ? `${plain(rel)}, ignored` : undefined, ...(shown ? { keys: { space: () => lookFile(shown), e: () => editFile(shown) } } : {}) };
     }
-    if (line.kind === "code") return codeBlock(this.list, `c/${rel}/${line.from}`, line);
     if (line.kind === "say") return sayBlock(`s/${rel}`, line.text, lv);
-    if (line.kind === "rest") {
-      const full = folder.long.has(rel), name = line.more < 0 ? "More lines" : some(line.more, "more line");
-      return { key: `r/${rel}`, lv, icon: "ellipsis", name, ink: "low", detail: full ? "too many to show" : "", ...(full ? {} : { act: cx => this.act(cx, f => f.lengthen(rel, cx)) }) };
-    }
     // Of the changed files alone: they are too many, and there is nothing to unfold. Without a change the filter is off, stale or not, and the plain tree widens.
     const only = folder.only && state.files.size > 0, wider = !only && line.more > 0;
     return { key: `m/${rel}`, lv, gap, icon: "ellipsis", name: line.more < 0 ? "More files" : some(line.more, only ? "more changed file" : "more file"), ink: "low", state: line.changed ? "modified" : null, detail: line.changed && !only ? `${line.changed} changed` : "",

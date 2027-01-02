@@ -484,8 +484,6 @@ barré.
 | Entrées par dossier | 200, puis 400 de plus par clic |
 | Lignes de la page | 800 |
 | Fichiers dans « Only changes » | 500 |
-| Fichiers dans « Show all diffs » | 60 |
-| Lignes dépliées par fichier | 80, puis 1 000 |
 
 **Limites connues, pas des dérogations au §7.** Un nouveau rendu doit
 préserver la saisie. Dans Notes, quitter la page ou l'espace en cours de
