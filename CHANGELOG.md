@@ -2,9 +2,17 @@
 
 ## [Unreleased]
 
-- fix(settings): give options more room, fold quota details and limit panel height
+## [0.4.1] - 2027-01-02
 
-- docs(kanade): simplify the guides and add a Herdr agent install prompt
+### Fixes
+
+- fix(settings): give options more room, fold quota details and limit panel height ([58f22c3ec785](https://github.com/Anthodev/herdr-kanade/commit/58f22c3ec785b899a74a24721cafa44ad4981d8870b38a76f817ec43f06c4b0e))
+
+### Documentation
+
+- docs(kanade): simplify the guides and add a Herdr agent install prompt ([1e80251145c0](https://github.com/Anthodev/herdr-kanade/commit/1e80251145c09dfdd94c9c7aecf42ec845f1a82511e36fc24462e1242dfcf4fb))
+
+Full changelog: [v0.4.0...v0.4.1](https://github.com/Anthodev/herdr-kanade/compare/v0.4.0...v0.4.1)
 
 ## [0.4.0] - 2027-01-01
 
